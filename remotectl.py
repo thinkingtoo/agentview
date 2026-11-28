@@ -96,9 +96,11 @@ def start(s, concierge=False, reread=None, run=jump._run, sleep=time.sleep, cloc
         out = {"ok": False, "reason": "another action is typing into a session; try again"}
     else:
         try:
-            out = _type_and_wait(s, concierge, reread, run, sleep, clock)
+            out = _type(s, concierge, reread, run, sleep, clock)
         finally:
             KEYS.release()
+        if out.pop("typed", False):     # the keys are in: wait for the link without holding them
+            out = _wait_for_link(out["name"], reread, sleep, clock)
     if not out.get("name"):     # nothing was typed: the next tap may try again
         with _BUSY:
             _TYPED.pop(sid, None)
@@ -118,7 +120,7 @@ def pane_ready(pane, run):
     return ""
 
 
-def _type_and_wait(s, concierge, reread, run, sleep, clock):
+def _type(s, concierge, reread, run, sleep, clock):
     pid = s.get("pid")
     pane = str(s.get("tmux") or "").rpartition(".")[2]
     # The pane is believed only when the shell tmux started there is an
@@ -155,6 +157,10 @@ def _type_and_wait(s, concierge, reread, run, sleep, clock):
     entered = typed and typed.returncode == 0 and run(["tmux", "send-keys", "-t", pane, "Enter"])
     if not entered or entered.returncode != 0:
         return {"ok": False, "reason": "could not type into its pane"}
+    return {"typed": True, "name": name}
+
+
+def _wait_for_link(name, reread, sleep, clock):
     until = clock() + WAIT
     while clock() < until:
         sleep(0.5)

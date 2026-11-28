@@ -29,6 +29,7 @@ import re
 import threading
 import time
 
+import ask_commands
 import jump
 import remotectl
 
@@ -43,17 +44,21 @@ PROCEED = "Do you want to proceed?"
 
 def _wraps_to(pieces, command):
     """True when `command` is exactly the screen lines `pieces` (each stripped)
-    laid end to end, with at most one space where the screen wrapped a line.
+    laid end to end, with exactly one space where the screen wrapped a line.
 
     Whitespace inside a line is compared as it is: `"a  b"` is not `"a b"`. A
-    command the screen cannot give back exactly is not matched (refused)."""
+    wrap drops the space it breaks at, so a break is accepted only where the
+    command has one space: a break with none (a word longer than the line, cut)
+    or with several could stand for more than one command, and is refused."""
     pieces = [p for p in pieces if p]
     command = command.strip()
     if not pieces or not command:
         return False
     at = 0
     for n, piece in enumerate(pieces):
-        if n and command[at:at + 1] == " ":
+        if n:
+            if command[at:at + 1] != " " or command[at + 1:at + 2].isspace():
+                return False
             at += 1
         if not command.startswith(piece, at):
             return False
@@ -81,6 +86,15 @@ def permission_shows(screen, command):
     # (seen 2026-11-28 on a three-line team-line call).
     shown = [re.sub(r"^\s*│", "", line).strip() for line in lines[rules[-2] + 1:rules[-1]]]
     return _wraps_to(shown, command)
+
+
+def permission_dialog(screen):
+    """True when the screen shows a permission dialog of any command: "Do you
+    want to proceed?" below a dashed rule. A question with the same words sits
+    between `─` rules, not dashed ones."""
+    lines = screen.splitlines()
+    ask = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].strip() == PROCEED), None)
+    return ask is not None and any(lines[i].strip().startswith(DASHED) for i in range(ask))
 
 
 def _input_box(screen):
@@ -135,9 +149,11 @@ def _keys(pane, run, *keys, literal=False):
     return bool(got) and got.returncode == 0
 
 
-def start(s, command, permission, reread=None, run=jump._run, sleep=time.sleep, clock=time.monotonic):
+def start(s, command, permission, reread=None, run=jump._run, sleep=time.sleep, clock=time.monotonic,
+          question=False):
     """Run `command` in session `s`: approve its permission prompt when
-    `permission`, else type it as `! <command>`.
+    `permission`, else type it as `! <command>`. `question` is whether the
+    roster says the session waits on a question: only then may Escape close it.
 
     `reread()` returns the session as its peer file says now (None once it is
     gone). Returns {ok, did} or {ok: False, reason}."""
@@ -149,7 +165,7 @@ def start(s, command, permission, reread=None, run=jump._run, sleep=time.sleep, 
         return {"ok": False, "reason": f"busy: {s.get('status') or 'unknown'}"}
     if permission and s.get("status") != "waiting":
         return {"ok": False, "reason": "its permission prompt is no longer open"}
-    if not permission and command.lstrip().startswith("/"):
+    if not permission and ask_commands.is_claude_command(command):
         # A Claude command (`/compact ...`): shell mode would run it as a path.
         return {"ok": False, "reason": "a Claude command, not a shell command: copy it into the session"}
     sid = s.get("id")
@@ -162,7 +178,8 @@ def start(s, command, permission, reread=None, run=jump._run, sleep=time.sleep, 
         out = {"ok": False, "reason": "another action is typing into a session; try again"}
     else:
         try:
-            out = _approve(s, command, run) if permission else _type(s, command, reread, run, sleep, clock)
+            out = _approve(s, command, run) if permission else \
+                _type(s, command, reread, run, sleep, clock, question)
         finally:
             remotectl.KEYS.release()
     if not out.get("ok") and not out.get("touched"):     # no key reached it: the next tap may try again
@@ -189,7 +206,7 @@ def _approve(s, command, run):
     return {"ok": True, "did": "allowed"}
 
 
-def _type(s, command, reread, run, sleep, clock):
+def _type(s, command, reread, run, sleep, clock, question):
     pane = _pane(s)
     if not pane:
         return {"ok": False, "reason": "its tmux pane could not be confirmed"}
@@ -204,9 +221,9 @@ def _type(s, command, reread, run, sleep, clock):
         # Escape only what the run replaces: a question the session is waiting on.
         # On a permission dialog Escape is "No", and on a draft it would be a key
         # nobody asked for.
-        if any(line.strip() == PROCEED for line in screen.splitlines()):
+        if permission_dialog(screen):
             return {"ok": False, "reason": "a permission prompt is open: answer that first"}
-        if s.get("status") != "waiting":
+        if s.get("status") != "waiting" or not question:
             return {"ok": False, "reason": "its prompt is not empty"}
         if not _keys(pane, run, "Escape"):
             return {"ok": False, "reason": "could not type into its pane"}

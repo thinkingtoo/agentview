@@ -572,7 +572,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(json.dumps({"ok": False, "reason": "its command changed since you confirmed: look again"}),
                               "application/json")
         reread = lambda: (fleet.find(key) or (None, None))[1]
-        done = runcmd.start(session, command, i is None, reread)
+        question = (tile.get("stuck") or {}).get("source") == "question"
+        done = runcmd.start(session, command, i is None, reread, question=question)
         # Not the command itself: a permission prompt may carry a token inline.
         log.event("run", key=key, pid=session.get("pid"), name=session.get("name"),
                   command_sha=hashlib.sha256(command.encode()).hexdigest()[:12], permission=i is None, **done)

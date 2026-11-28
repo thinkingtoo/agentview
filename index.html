@@ -1360,7 +1360,10 @@ const RUN = new Map();               // "key|i|command" -> {state: "sure"|"runni
 const RUN_ALLOW = "Answer its permission prompt Yes: the session runs the command.";
 const RUN_TYPE = "Type it into the session as ! <command>: it runs there and the session reads the output. A guess from the session's words.";
 function canRun(t, i, command) {
-  return !!t.typeable && !!command && !(i !== "" && command.trimStart().startsWith("/"));
+  // A Claude command (`/compact`) has one slash, at the start of its first word; a path has more
+  // (`ask_commands.is_claude_command`).
+  const first = command.trim().split(/\s+/)[0] || "";
+  return !!t.typeable && !!command && !(i !== "" && first.startsWith("/") && first.split("/").length === 2);
 }
 function runButton(t, i, title, command) {
   if (!canRun(t, i, command)) return copyButton(t.key, i);

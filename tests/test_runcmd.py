@@ -93,6 +93,12 @@ class Screens(unittest.TestCase):
         self.assertTrue(runcmd.permission_shows(GUTTER, LONG))
         self.assertFalse(runcmd.permission_shows(GUTTER, LONG.replace("--n 0", "--n 1")))
 
+    def test_a_break_must_stand_for_exactly_one_space(self):
+        cut = PERMISSION.replace(f" {COMMAND}\n", " ls -la /tmp/claude-10\n 00 | head -3 && echo permission-screen-check\n")
+        self.assertFalse(runcmd.permission_shows(cut, COMMAND))
+        wrapped = PERMISSION.replace(f" {COMMAND}\n", " ls -la /tmp/claude-1000 | head -3 &&\n echo permission-screen-check\n")
+        self.assertFalse(runcmd.permission_shows(wrapped, COMMAND.replace("&& echo", "&&  echo")))
+
     def test_whitespace_inside_a_line_counts(self):
         spaced = PERMISSION.replace("| head -3", "|  head -3")
         self.assertFalse(runcmd.permission_shows(spaced, COMMAND))
@@ -142,9 +148,9 @@ class Base(unittest.TestCase):
     def sleep(self, n):
         self.t += n
 
-    def start(self, s, command, permission, reread=None):
+    def start(self, s, command, permission, reread=None, question=False):
         return runcmd.start(s, command, permission, reread=reread or (lambda: s),
-                            run=self.run_, sleep=self.sleep, clock=lambda: self.t)
+                            run=self.run_, sleep=self.sleep, clock=lambda: self.t, question=question)
 
     def typed(self):
         return [a[4:] for a in self.ran if a[1] == "send-keys"]
@@ -192,14 +198,15 @@ class Guessed(Base):
     def test_an_open_question_is_closed_first(self):
         self.screens = [QUESTION, IDLE, IDLE, SHELL_EMPTY, shell_typed("git push")]
         reads = iter([session(status="waiting")] + [session()] * 50)
-        out = self.start(session(status="waiting"), "git push", False, reread=lambda: next(reads))
+        out = self.start(session(status="waiting"), "git push", False, reread=lambda: next(reads),
+                         question=True)
         self.assertTrue(out["ok"])
         self.assertEqual(self.typed()[0], ["Escape"])
         self.assertEqual(self.typed()[1:], [["-l", "!"], ["-l", "git push"], ["Enter"]])
 
     def test_what_the_escape_did_not_close_gets_nothing_typed(self):
         self.screens = [QUESTION]
-        out = self.start(session(status="waiting"), "git push", False)
+        out = self.start(session(status="waiting"), "git push", False, question=True)
         self.assertFalse(out["ok"])
         self.assertEqual(self.typed(), [["Escape"]])
 
@@ -217,7 +224,7 @@ class Guessed(Base):
 
     def test_a_permission_dialog_gets_no_escape(self):
         self.screens = [PERMISSION]
-        out = self.start(session(status="waiting"), "git push", False)
+        out = self.start(session(status="waiting"), "git push", False, question=True)
         self.assertFalse(out["ok"])
         self.assertEqual(self.typed(), [])
 
@@ -231,6 +238,21 @@ class Guessed(Base):
         self.screens = [IDLE]
         self.assertFalse(self.start(session(), "/compact --keep-tools", False)["ok"])
         self.assertEqual(self.ran, [])
+
+    def test_an_absolute_path_is_a_shell_command(self):
+        self.screens = [IDLE, IDLE, SHELL_EMPTY, shell_typed("/home/alice/bin/sync.py now")]
+        self.assertTrue(self.start(session(), "/home/alice/bin/sync.py now", False)["ok"])
+
+    def test_a_menu_the_roster_calls_no_question_gets_no_escape(self):
+        self.screens = [QUESTION]
+        out = self.start(session(status="waiting"), "git push", False)
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.typed(), [])
+
+    def test_a_question_titled_like_a_permission_prompt_is_still_a_question(self):
+        titled = QUESTION.replace(" Doorgaan?", " Do you want to proceed?")
+        self.assertFalse(runcmd.permission_dialog(titled))
+        self.assertTrue(runcmd.permission_dialog(PERMISSION))
 
     def test_nothing_is_typed_while_another_action_types(self):
         self.screens = [IDLE]

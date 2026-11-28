@@ -613,20 +613,24 @@ second runs it. What it does depends on the command:
 - **A permission prompt's command**: run presses Enter in the session's pane,
   which answers "1. Yes". It does so only while the session waits and its
   screen shows that dialog, with exactly that command between the dashed rules
-  and the cursor on "1. Yes". Whitespace inside the command counts.
+  and the cursor on "1. Yes". Whitespace inside the command counts, and a
+  line the screen wrapped must break where the command has exactly one space:
+  a word cut because it is longer than the line is refused.
 - **A guessed command**: run types `! <command>` into the session, Claude
   Code's shell mode, so the command runs in the session's folder, the output
-  lands in its conversation and the session carries on. A question it waits on
-  is closed with Escape first; a permission dialog or a draft in its prompt
-  gets no key and the run is refused. Enter is pressed only once the input box
+  lands in its conversation and the session carries on. A question it waits on,
+  as the roster tells it, is closed with Escape first; a permission dialog, a
+  menu or a draft in its prompt gets no key and the run is refused. Enter is pressed only once the input box
   shows `! <command>` exactly.
 
 The page sends the session, which of its commands, and the command it showed
 when the tap was armed. The server reads the command out of the roster again
 and refuses when it is not the one shown. Only one action types into a pane at
 a time (`remotectl.KEYS`, shared with `/rc`). A session that is not Claude in a
-tmux pane (`typeable` on the tile), and a Claude command such as `/compact`,
-get copy only. The event log records a run with a hash of the command, never
+tmux pane (`typeable` on the tile), and a Claude command such as `/compact`
+(one slash, at the start: `ask_commands.is_claude_command`; a path has more),
+get copy only. `/rc` holds the lock only while it types, not while it waits
+for its link. The event log records a run with a hash of the command, never
 the command, since a permission prompt can carry a token inline.
 
 Who can run: any page that passes the POST guard (same origin, `X-Fleet: 1`),

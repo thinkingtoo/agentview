@@ -148,6 +148,15 @@ SLASH_ARGUMENT = re.compile(ARGUMENT_SIGN.pattern + r"|\d")
 SLASH_COMMAND = re.compile(r"/(?:[a-z][a-z0-9-]*:)?[a-z][a-z0-9]*(?:-[a-z0-9]+)*")
 
 
+def is_claude_command(command):
+    """Whether a guessed command is a Claude Code command (`/compact ...`) and not a
+    shell command: its first word has one slash, at its start. `/home/x/bin/sync`
+    is a path. The run button types only shell commands (`runcmd`)."""
+    words = (command or "").split()
+    first = words[0] if words else ""
+    return first.startswith("/") and first.count("/") == 1
+
+
 def slash_command(word):
     """Whether `word` may name a Claude Code slash command."""
     if not SLASH_COMMAND.fullmatch(word):
