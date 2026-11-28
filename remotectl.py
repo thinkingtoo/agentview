@@ -32,6 +32,7 @@ WAIT = 15            # seconds the link is given to appear in the peer file
 SETTLE = 0.5         # seconds an Escape is given to close what it closes
 HOLD = 180           # seconds a session that was sent /rc is not sent it again
 _BUSY = threading.Lock()
+KEYS = threading.Lock()  # held while any route types into a pane (`/rc` here, `runcmd`)
 _TYPED = {}          # session id -> when a /rc was typed into it
 
 
@@ -91,14 +92,20 @@ def start(s, concierge=False, reread=None, run=jump._run, sleep=time.sleep, cloc
         if clock() - _TYPED.get(sid, -HOLD) < HOLD:
             return {"ok": False, "reason": "/rc was sent already; its link is on the way"}
         _TYPED[sid] = clock()
-    out = _type_and_wait(s, concierge, reread, run, sleep, clock)
+    if not KEYS.acquire(blocking=False):
+        out = {"ok": False, "reason": "another action is typing into a session; try again"}
+    else:
+        try:
+            out = _type_and_wait(s, concierge, reread, run, sleep, clock)
+        finally:
+            KEYS.release()
     if not out.get("name"):     # nothing was typed: the next tap may try again
         with _BUSY:
             _TYPED.pop(sid, None)
     return out
 
 
-def _pane_ready(pane, run):
+def pane_ready(pane, run):
     """Why the pane would not hand typed keys to Claude, or ""."""
     got = run(["tmux", "display-message", "-p", "-t", pane, "#{pane_in_mode} #{pane_current_command}"])
     if not got or got.returncode != 0:
@@ -119,7 +126,7 @@ def _type_and_wait(s, concierge, reread, run, sleep, clock):
     if not isinstance(pid, int) or not pane.startswith("%") or \
             jump.tmux_target(pid).rpartition(".")[2] != pane:
         return {"ok": False, "reason": "its tmux pane could not be confirmed"}
-    why = _pane_ready(pane, run)
+    why = pane_ready(pane, run)
     if why:
         return {"ok": False, "reason": why}
     escaped = run(["tmux", "send-keys", "-t", pane, "Escape"])

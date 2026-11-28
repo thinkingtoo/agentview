@@ -12,8 +12,11 @@ Two kinds of command reach a tile, and running each means something different:
   Claude Code's shell mode, the way you would type it: it runs in the
   session's folder, the output lands in its conversation, and Claude reads it
   and carries on (seen 2026-11-28 on a test pane: `! echo ...` ran, and the
-  session answered its output in a new turn). An open question is closed with
-  Escape first, exactly as `remotectl` does for `/rc`.
+  session answered its output in a new turn). A question the session waits
+  on is closed with Escape first, as `remotectl` does for `/rc`; a permission
+  dialog or a draft in its prompt gets no key at all. Enter is pressed only
+  once the input box shows `! <command>` exactly. A Claude command (`/...`) is
+  not run: shell mode would take it for a path.
 
 What is typed comes from the roster on the server, never from the page: the
 page names the session and which of its commands, and that is all. Every key
@@ -38,9 +41,24 @@ DASHED = "╌"
 PROCEED = "Do you want to proceed?"
 
 
-def _squash(text):
-    """The text with every run of whitespace taken out: a long command wraps on screen."""
-    return re.sub(r"\s+", "", text)
+def _wraps_to(pieces, command):
+    """True when `command` is exactly the screen lines `pieces` (each stripped)
+    laid end to end, with at most one space where the screen wrapped a line.
+
+    Whitespace inside a line is compared as it is: `"a  b"` is not `"a b"`. A
+    command the screen cannot give back exactly is not matched (refused)."""
+    pieces = [p for p in pieces if p]
+    command = command.strip()
+    if not pieces or not command:
+        return False
+    at = 0
+    for n, piece in enumerate(pieces):
+        if n and command[at:at + 1] == " ":
+            at += 1
+        if not command.startswith(piece, at):
+            return False
+        at += len(piece)
+    return at == len(command)
 
 
 def permission_shows(screen, command):
@@ -61,8 +79,27 @@ def permission_shows(screen, command):
         return False
     # A long command wraps, and Claude Code draws a `│` gutter before each of its lines
     # (seen 2026-11-28 on a three-line team-line call).
-    shown = "".join(re.sub(r"^\s*│", "", line) for line in lines[rules[-2] + 1:rules[-1]])
-    return bool(_squash(command)) and _squash(shown) == _squash(command)
+    shown = [re.sub(r"^\s*│", "", line).strip() for line in lines[rules[-2] + 1:rules[-1]]]
+    return _wraps_to(shown, command)
+
+
+def _input_box(screen):
+    """The lines inside the last input box on screen (between two rules of `─`),
+    stripped, or None."""
+    lines = screen.splitlines()
+    rules = [i for i, line in enumerate(lines) if line.strip().startswith("─")]
+    for a, b in zip(reversed(rules[:-1]), reversed(rules[1:])):
+        if b - a > 1:
+            return [line.strip() for line in lines[a + 1:b]]
+    return None
+
+
+def shell_mode_shows(screen, command):
+    """True when the input box is in shell mode and holds exactly `command`."""
+    box = _input_box(screen)
+    if not box or not box[0].startswith("!"):
+        return False
+    return _wraps_to([box[0][1:].strip()] + box[1:], command)
 
 
 def shell_mode_is_empty(screen):
@@ -112,12 +149,22 @@ def start(s, command, permission, reread=None, run=jump._run, sleep=time.sleep, 
         return {"ok": False, "reason": f"busy: {s.get('status') or 'unknown'}"}
     if permission and s.get("status") != "waiting":
         return {"ok": False, "reason": "its permission prompt is no longer open"}
+    if not permission and command.lstrip().startswith("/"):
+        # A Claude command (`/compact ...`): shell mode would run it as a path.
+        return {"ok": False, "reason": "a Claude command, not a shell command: copy it into the session"}
     sid = s.get("id")
     with _BUSY:
         if clock() - _SENT.get((sid, command), -HOLD) < HOLD:
             return {"ok": False, "reason": "sent already a moment ago"}
         _SENT[(sid, command)] = clock()
-    out = _approve(s, command, run) if permission else _type(s, command, reread, run, sleep, clock)
+    # One action types into a pane at a time, whatever the route (`/rc` holds it too).
+    if not remotectl.KEYS.acquire(blocking=False):
+        out = {"ok": False, "reason": "another action is typing into a session; try again"}
+    else:
+        try:
+            out = _approve(s, command, run) if permission else _type(s, command, reread, run, sleep, clock)
+        finally:
+            remotectl.KEYS.release()
     if not out.get("ok") and not out.get("touched"):     # no key reached it: the next tap may try again
         with _BUSY:
             _SENT.pop((sid, command), None)
@@ -129,7 +176,7 @@ def _approve(s, command, run):
     pane = _pane(s)
     if not pane:
         return {"ok": False, "reason": "its tmux pane could not be confirmed"}
-    why = remotectl._pane_ready(pane, run)
+    why = remotectl.pane_ready(pane, run)
     if why:
         return {"ok": False, "reason": why}
     screen = _screen(pane, run)
@@ -146,7 +193,7 @@ def _type(s, command, reread, run, sleep, clock):
     pane = _pane(s)
     if not pane:
         return {"ok": False, "reason": "its tmux pane could not be confirmed"}
-    why = remotectl._pane_ready(pane, run)
+    why = remotectl.pane_ready(pane, run)
     if why:
         return {"ok": False, "reason": why}
     screen = _screen(pane, run)
@@ -154,7 +201,13 @@ def _type(s, command, reread, run, sleep, clock):
         return {"ok": False, "reason": "could not read its screen"}
     touched = False
     if not (s.get("status") == "idle" and remotectl.prompt_is_empty(screen)):
-        # A question or a menu is open: Escape closes it, as for /rc.
+        # Escape only what the run replaces: a question the session is waiting on.
+        # On a permission dialog Escape is "No", and on a draft it would be a key
+        # nobody asked for.
+        if any(line.strip() == PROCEED for line in screen.splitlines()):
+            return {"ok": False, "reason": "a permission prompt is open: answer that first"}
+        if s.get("status") != "waiting":
+            return {"ok": False, "reason": "its prompt is not empty"}
         if not _keys(pane, run, "Escape"):
             return {"ok": False, "reason": "could not type into its pane"}
         touched = True
@@ -181,6 +234,13 @@ def _type(s, command, reread, run, sleep, clock):
         # Whatever took the `!`, it was not an empty shell-mode box: take it back.
         _keys(pane, run, "BSpace")
         return {"ok": False, "reason": "its prompt did not switch to shell mode", "touched": True}
-    if not (_keys(pane, run, command, literal=True) and _keys(pane, run, "Enter")):
+    if not _keys(pane, run, command, literal=True):
         return {"ok": False, "reason": "could not type into its pane", "touched": True}
+    sleep(0.3)
+    screen = _screen(pane, run)
+    if screen is None or not shell_mode_shows(screen, command):
+        # Enter only on the text that was meant: someone else may be typing there.
+        return {"ok": False, "reason": "typed, but its input box does not show the command: not sent", "touched": True}
+    if not _keys(pane, run, "Enter"):
+        return {"ok": False, "reason": "could not press Enter in its pane", "touched": True}
     return {"ok": True, "did": "ran"}

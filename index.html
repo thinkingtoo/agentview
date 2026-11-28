@@ -1311,7 +1311,7 @@ function stuckBox(t) {
     </div>`).join("");
   } else if (s.source === "permission") {
     const what = c.command || c.target;
-    body = `<div class="cmd"><span class="tool">${esc(c.tool || "a tool")}</span>${c.copy ? runButton(t.key, "", RUN_ALLOW) : ""}${what ? `<code>${esc(what)}</code>` : ""}</div>`;
+    body = `<div class="cmd"><span class="tool">${esc(c.tool || "a tool")}</span>${c.copy ? runButton(t, "", RUN_ALLOW, c.command || "") : ""}${what ? `<code>${esc(what)}</code>` : ""}</div>`;
   } else if (s.kind === "limit") {
     // Where the reset is, and how long it has been held. A reset already past
     // still says so: the session has not picked up again.
@@ -1352,16 +1352,23 @@ function copyButton(key, i = "", title = COPY_TITLE) {
 // lands in its conversation and it carries on. The page sends the session and which
 // command, never the command: the server reads it out of the roster again, and checks
 // the pane's screen before every key. A first tap arms it ("Sure? run"), a second runs
-// it: a phone is easily tapped by accident. A refusal says why; copy stays beside it for the laptop.
-const RUN = new Map();               // "key|i" -> {state: "sure"|"running"|"done"|"refused", note}
+// it: a phone is easily tapped by accident. The second tap also sends the command it
+// showed, and the server refuses if the tile's command changed in between. A refusal
+// says why; copy stays beside it for the laptop. Where the server would refuse anyway
+// (not Claude, not in tmux, a Claude `/command`), there is only copy.
+const RUN = new Map();               // "key|i|command" -> {state: "sure"|"running"|"done"|"refused", note}
 const RUN_ALLOW = "Answer its permission prompt Yes: the session runs the command.";
 const RUN_TYPE = "Type it into the session as ! <command>: it runs there and the session reads the output. A guess from the session's words.";
-function runButton(key, i, title) {
-  const r = RUN.get(`${key}|${i}`) || {};
+function canRun(t, i, command) {
+  return !!t.typeable && !!command && !(i !== "" && command.trimStart().startsWith("/"));
+}
+function runButton(t, i, title, command) {
+  if (!canRun(t, i, command)) return copyButton(t.key, i);
+  const r = RUN.get(`${t.key}|${i}|${command}`) || {};
   const label = { sure: "Sure? run", running: "running…", done: "sent", refused: "not run" }[r.state] || "run";
-  const at = `data-sid="${esc(key)}"${i === "" ? "" : ` data-i="${esc(i)}"`}`;
+  const at = `data-sid="${esc(t.key)}"${i === "" ? "" : ` data-i="${esc(i)}"`} data-cmd="${esc(command)}"`;
   return `<button type="button" class="run${r.state === "sure" ? " sure" : ""}" ${at} title="${esc(title)}"${r.state === "running" ? " disabled" : ""}>${label}</button>`
-    + copyButton(key, i)
+    + copyButton(t.key, i)
     + (r.note ? `<span class="runnote${r.state === "refused" ? " bad" : ""}">${esc(r.note)}</span>` : "");
 }
 document.getElementById("main").addEventListener("click", async ev => {
@@ -1369,7 +1376,8 @@ document.getElementById("main").addEventListener("click", async ev => {
   if (!button) return;
   ev.stopImmediatePropagation();
   ev.preventDefault();
-  const key = button.dataset.sid, i = button.dataset.i || "", id = `${key}|${i}`;
+  const key = button.dataset.sid, i = button.dataset.i || "", shown = button.dataset.cmd || "";
+  const id = `${key}|${i}|${shown}`;
   const was = RUN.get(id) || {};
   if (was.state === "running") return;
   if (was.state !== "sure") {
@@ -1380,7 +1388,7 @@ document.getElementById("main").addEventListener("click", async ev => {
   let r;
   try {
     const res = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json", "X-Fleet": "1" },
-      body: JSON.stringify(i === "" ? { key } : { key, i: Number(i) }) });
+      body: JSON.stringify(i === "" ? { key, shown } : { key, i: Number(i), shown }) });
     if (!res.ok) throw new Error((await res.text()).match(/<p>Message: (.*?)<\/p>/)?.[1] || `error ${res.status}`);
     const out = await res.json();
     r = out.ok ? { state: "done", note: out.did === "allowed" ? "allowed: the session is running it" : "typed into the session" }
@@ -1398,7 +1406,7 @@ function guessedBox(t) {
   if (!found.length) return "";
   // Not a stuck state: the box only borrows the layout of the one above it.
   return `<div class="stuck-box guessed">${found.map((command, i) =>
-    `<div class="cmd"><span class="tool">command</span>${runButton(t.key, i, RUN_TYPE)}<code>${esc(command)}</code></div>`).join("")}</div>`;
+    `<div class="cmd"><span class="tool">command</span>${runButton(t, i, RUN_TYPE, command)}<code>${esc(command)}</code></div>`).join("")}</div>`;
 }
 
 async function copyText(text) {

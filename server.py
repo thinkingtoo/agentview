@@ -316,7 +316,7 @@ def signs_of(roster):
             if c.get("kind") == "track" and (c.get("track") or {}).get("signs")}
 
 
-def runcmd_tile(key):
+def live_tile(key):
     """The tile of one live session as the roster draws it now, or None: what a
     run button may run is what the page was shown, read again on the server."""
     with fleet.POLL:
@@ -541,10 +541,13 @@ class Handler(BaseHTTPRequestHandler):
     def _run(self, body):
         """The run button (`runcmd`): the page names the session and which of its
         commands (`i`, an index into its guessed commands, or none for its
-        permission prompt); the command itself is read out of the roster here."""
-        key, i = body.get("key"), body.get("i")
-        if not isinstance(key, str) or not (i is None or (isinstance(i, int) and not isinstance(i, bool))):
-            return self.send_error(400, "expected {key, i?}")
+        permission prompt); the command itself is read out of the roster here.
+        `shown` is the command the page showed when it was confirmed: a tile
+        whose command changed since is refused, never run with the new one."""
+        key, i, shown = body.get("key"), body.get("i"), body.get("shown")
+        if not isinstance(key, str) or not isinstance(shown, str) or \
+                not (i is None or (isinstance(i, int) and not isinstance(i, bool))):
+            return self.send_error(400, "expected {key, i?, shown}")
         hit = fleet.find(key)
         if not hit:
             return self.send_error(404, "no such live session")
@@ -552,7 +555,7 @@ class Handler(BaseHTTPRequestHandler):
         if provider.name != "claude":
             return self._send(json.dumps({"ok": False, "reason": f"{provider.name} sessions cannot be typed into"}),
                               "application/json")
-        tile = runcmd_tile(key)
+        tile = live_tile(key)
         if tile is None:
             return self.send_error(404, "no such tile")
         if i is None:
@@ -565,10 +568,14 @@ class Handler(BaseHTTPRequestHandler):
         if not command:
             return self._send(json.dumps({"ok": False, "reason": "that command is no longer on its tile"}),
                               "application/json")
+        if command != shown:
+            return self._send(json.dumps({"ok": False, "reason": "its command changed since you confirmed: look again"}),
+                              "application/json")
         reread = lambda: (fleet.find(key) or (None, None))[1]
         done = runcmd.start(session, command, i is None, reread)
+        # Not the command itself: a permission prompt may carry a token inline.
         log.event("run", key=key, pid=session.get("pid"), name=session.get("name"),
-                  command=command, permission=i is None, **done)
+                  command_sha=hashlib.sha256(command.encode()).hexdigest()[:12], permission=i is None, **done)
         self._send(json.dumps(done), "application/json")
 
     def _chime(self, body):

@@ -197,6 +197,7 @@ def tile(s):
             "movement": sign and {"kind": "waiting", "text": sign}, "moving": s["moving"],
             "blocked": bool(s["need"]), "need": s["need"], "stuck": s["stuck"],
             "counted": counted(s), "guessedCommands": s["commands"], "jump": jump_field(s),
+            "typeable": s["extra"].get("typeable", True),
             "find": f"{s['name']}\n{s['line']}".lower()}
 
 
@@ -1730,14 +1731,19 @@ def guessed_pass(browser):
 
 
 def run_pass(browser):
-    """The run button: a first tap arms it, a second sends the session and which of
-    its commands -- never the command -- and the answer is shown on the tile."""
+    """The run button: a first tap arms it, a second sends the session, which of its
+    commands and the command it showed (the server refuses if it changed), and the
+    answer is shown on the tile."""
     cmd = "git push origin feature/maple-notes"
     maple = ("maple", "maple", [
         S("g1", "Vera", "idle", line="Notes drafted", need="Run `make test` and then `git push origin main`?",
           commands=["make test", "git push origin main"]),
         S("g4", "Aziz", "waiting", "waiting", note="permission prompt", line="Ship the notes",
-          stuck=prompts("Bash", cmd))])
+          stuck=prompts("Bash", cmd)),
+        S("g6", "Lior", "idle", line="Compacting", need="Run `/compact` or `make lint`?",
+          commands=["/compact", "make lint"]),
+        S("g7", "Noor", "idle", line="Outside tmux", need="Run `make lint`?", commands=["make lint"],
+          typeable=False)])
     fake = Fake(roster([maple]))
     page = new_page(browser, fake)
     seen = len(errors)
@@ -1746,6 +1752,9 @@ def run_pass(browser):
     t = lambda sid: page.locator(f'.tile[data-sid="{sid}"]')
     check("a run button beside every copy button",
           t("g1").locator("button.run").count() == 2 and t("g4").locator("button.run").count() == 1)
+    check("a Claude /command and a session outside tmux get copy only",
+          t("g6").locator("button.run").count() == 1 and t("g6").locator("button.copy").count() == 2
+          and t("g7").locator("button.run").count() == 0 and t("g7").locator("button.copy").count() == 1)
     posts = len(fake.posts)
     t("g1").locator("button.run").nth(1).click()
     page.wait_for_timeout(200)
@@ -1755,8 +1764,8 @@ def run_pass(browser):
     fake.answer["/api/run"] = {"ok": True, "did": "ran"}
     t("g1").locator("button.run").nth(1).click()
     page.wait_for_timeout(300)
-    check("the second tap sends the session and the command's index, not its text",
-          fake.of("/api/run") == [{"key": "g1", "i": 1}], fake.of("/api/run"))
+    check("the second tap sends the session, the command's index and the command it showed",
+          fake.of("/api/run") == [{"key": "g1", "i": 1, "shown": "git push origin main"}], fake.of("/api/run"))
     check("and the tile says it was typed into the session",
           t("g1").locator(".runnote").all_inner_texts() == ["typed into the session"]
           and "jumped" not in t("g1").get_attribute("class"), t("g1").locator(".runnote").all_inner_texts())
@@ -1765,7 +1774,7 @@ def run_pass(browser):
     t("g4").locator("button.run").click()
     page.wait_for_timeout(300)
     check("a permission prompt's run sends no index",
-          fake.of("/api/run")[-1] == {"key": "g4"}, fake.of("/api/run"))
+          fake.of("/api/run")[-1] == {"key": "g4", "shown": cmd}, fake.of("/api/run"))
     check("a refusal says why, and copy is still there",
           t("g4").locator("button.run").inner_text() == "not run"
           and t("g4").locator(".runnote.bad").inner_text() == "its screen does not show this prompt with Yes selected"

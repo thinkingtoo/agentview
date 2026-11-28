@@ -1205,6 +1205,8 @@ def tile_of(m, suggestion=None, column_says=frozenset()):
         # Named for what it is: a guess, unlike the exact command of a
         # permission prompt in `stuck.context`.
         "guessedCommands": guessed_commands_of(m, stuck),
+        # The run button (`runcmd`) types into a Claude session's tmux pane: no pane, no run.
+        "typeable": m["provider"] == "claude" and bool(m.get("tmux")),
         # What the session left for you to use (`paste.py`): titles and first
         # lines only. The text is fetched on a click.
         "pastes": m.get("pastes", []),

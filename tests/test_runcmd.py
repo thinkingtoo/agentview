@@ -44,6 +44,10 @@ SHELL_EMPTY = f"""✻ Baked for 7s · done 10:13 PM
   Vikram │ Model: Haiku 5.5 | Ctx: 64.8k
   ! for shell mode
 """
+def shell_typed(command):
+    return SHELL_EMPTY.replace("\n!\n", f"\n! {command}\n")
+
+
 LONG = ("/home/tiroir/Projects/agentview/hooks/team-line f4fbc08f-504b-4061-97db-dd1e29e05c40 "
         "--did 'Ran the echo permission check; it printed run-button-permission-check.' --n 0")
 # The same day, a longer command: wrapped, each line behind a gutter.
@@ -89,6 +93,11 @@ class Screens(unittest.TestCase):
         self.assertTrue(runcmd.permission_shows(GUTTER, LONG))
         self.assertFalse(runcmd.permission_shows(GUTTER, LONG.replace("--n 0", "--n 1")))
 
+    def test_whitespace_inside_a_line_counts(self):
+        spaced = PERMISSION.replace("| head -3", "|  head -3")
+        self.assertFalse(runcmd.permission_shows(spaced, COMMAND))
+        self.assertFalse(runcmd.permission_shows(PERMISSION, COMMAND.replace("| head", "|  head")))
+
     def test_another_command_is_not_this_one(self):
         self.assertFalse(runcmd.permission_shows(PERMISSION, "ls -la /tmp/claude-1000"))
         self.assertFalse(runcmd.permission_shows(PERMISSION, COMMAND + " ; rm -rf ~"))
@@ -105,6 +114,11 @@ class Screens(unittest.TestCase):
         self.assertTrue(runcmd.shell_mode_is_empty(SHELL_EMPTY))
         self.assertFalse(runcmd.shell_mode_is_empty(IDLE))
         self.assertFalse(runcmd.shell_mode_is_empty(SHELL_EMPTY.replace("\n!\n", "\n! echo half\n")))
+
+    def test_shell_mode_with_the_command(self):
+        self.assertTrue(runcmd.shell_mode_shows(shell_typed("git push origin dev"), "git push origin dev"))
+        self.assertFalse(runcmd.shell_mode_shows(shell_typed("git push origin dev; x"), "git push origin dev"))
+        self.assertFalse(runcmd.shell_mode_shows(IDLE.replace("\n❯\n", "\n❯ git push\n"), "git push"))
 
 
 class Base(unittest.TestCase):
@@ -170,13 +184,13 @@ class Permission(Base):
 
 class Guessed(Base):
     def test_an_idle_session_gets_bang_then_the_command(self):
-        self.screens = [IDLE, IDLE, SHELL_EMPTY]
+        self.screens = [IDLE, IDLE, SHELL_EMPTY, shell_typed("git push origin dev")]
         out = self.start(session(), "git push origin dev", False)
         self.assertEqual(out, {"ok": True, "did": "ran"})
         self.assertEqual(self.typed(), [["-l", "!"], ["-l", "git push origin dev"], ["Enter"]])
 
     def test_an_open_question_is_closed_first(self):
-        self.screens = [QUESTION, IDLE, IDLE, SHELL_EMPTY]
+        self.screens = [QUESTION, IDLE, IDLE, SHELL_EMPTY, shell_typed("git push")]
         reads = iter([session(status="waiting")] + [session()] * 50)
         out = self.start(session(status="waiting"), "git push", False, reread=lambda: next(reads))
         self.assertTrue(out["ok"])
@@ -194,6 +208,41 @@ class Guessed(Base):
         out = self.start(session(), "git push", False)
         self.assertFalse(out["ok"])
         self.assertEqual(self.typed(), [["-l", "!"], ["BSpace"]])
+
+    def test_a_box_that_does_not_show_the_command_gets_no_enter(self):
+        self.screens = [IDLE, IDLE, SHELL_EMPTY, shell_typed("git push --force")]
+        out = self.start(session(), "git push", False)
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.typed(), [["-l", "!"], ["-l", "git push"]])
+
+    def test_a_permission_dialog_gets_no_escape(self):
+        self.screens = [PERMISSION]
+        out = self.start(session(status="waiting"), "git push", False)
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.typed(), [])
+
+    def test_a_draft_in_an_idle_prompt_gets_no_key(self):
+        self.screens = [IDLE.replace("\n❯\n", "\n❯ half a thought\n")]
+        out = self.start(session(), "git push", False)
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.typed(), [])
+
+    def test_a_claude_command_is_not_run_in_shell_mode(self):
+        self.screens = [IDLE]
+        self.assertFalse(self.start(session(), "/compact --keep-tools", False)["ok"])
+        self.assertEqual(self.ran, [])
+
+    def test_nothing_is_typed_while_another_action_types(self):
+        self.screens = [IDLE]
+        runcmd.remotectl.KEYS.acquire()
+        try:
+            out = self.start(session(), "git push", False)
+        finally:
+            runcmd.remotectl.KEYS.release()
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.ran, [])
+        self.screens = [IDLE, IDLE, SHELL_EMPTY, shell_typed("git push")]
+        self.assertTrue(self.start(session(), "git push", False)["ok"])
 
     def test_a_session_at_work_is_left_alone(self):
         self.screens = [IDLE]

@@ -601,8 +601,37 @@ wrote as its one thing left. Words read out of its last message are shown as
 before and get no button: reading them takes out `*`, `_`, backticks and `#`,
 so a command in them is not the command the session wrote. The tile carries
 the list as `guessedCommands`, and the page prints one row per command with its
-own button. Copying puts the text on the clipboard and sends nothing to the
-server; approving stays in the session's pane.
+buttons. Copying puts the text on the clipboard and sends nothing to the
+server.
+
+## The run button
+
+Beside copy, a command on a tile has **run**, on the laptop and on the phone
+alike (`runcmd.py`, `POST /api/run`). A first tap arms it ("Sure? run"), a
+second runs it. What it does depends on the command:
+
+- **A permission prompt's command**: run presses Enter in the session's pane,
+  which answers "1. Yes". It does so only while the session waits and its
+  screen shows that dialog, with exactly that command between the dashed rules
+  and the cursor on "1. Yes". Whitespace inside the command counts.
+- **A guessed command**: run types `! <command>` into the session, Claude
+  Code's shell mode, so the command runs in the session's folder, the output
+  lands in its conversation and the session carries on. A question it waits on
+  is closed with Escape first; a permission dialog or a draft in its prompt
+  gets no key and the run is refused. Enter is pressed only once the input box
+  shows `! <command>` exactly.
+
+The page sends the session, which of its commands, and the command it showed
+when the tap was armed. The server reads the command out of the roster again
+and refuses when it is not the one shown. Only one action types into a pane at
+a time (`remotectl.KEYS`, shared with `/rc`). A session that is not Claude in a
+tmux pane (`typeable` on the tile), and a Claude command such as `/compact`,
+get copy only. The event log records a run with a hash of the command, never
+the command, since a permission prompt can carry a token inline.
+
+Who can run: any page that passes the POST guard (same origin, `X-Fleet: 1`),
+so the laptop and the `AGENTVIEW_EXTRA_ORIGINS` phone origin over the tailnet.
+That is the same reach the merge desk's buttons already have.
 
 ## After a reboot
 
