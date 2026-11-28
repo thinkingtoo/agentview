@@ -298,6 +298,11 @@
   .paste pre.ptext { flex:1 1 100%; margin:0; padding:6px 8px; max-height:20em; overflow:auto; white-space:pre-wrap;
     overflow-wrap:anywhere; font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace; border:1px solid var(--line,var(--faint)); border-radius:4px; }
   .stuck-box button.copy { margin-left:auto; font-size:12px; padding:2px 9px; }
+  .stuck-box button.run { margin-left:auto; font-size:12px; padding:2px 9px; font-weight:650; color:var(--accent); }
+  .stuck-box button.run.sure { color:var(--wait); border-color:var(--wait); }
+  .stuck-box button.run + button.copy { margin-left:0; color:var(--dim); }
+  .stuck-box .runnote { flex:1 1 100%; font-size:12px; color:var(--dim); }
+  .stuck-box .runnote.bad { color:var(--wait); }
   .tile.jumped { animation:flash .7s ease-out; }
   .tile.failed { animation:flash-bad 1.4s ease-out; }
   /* The header's counts: each is a button that lights up its sessions. */
@@ -1306,7 +1311,7 @@ function stuckBox(t) {
     </div>`).join("");
   } else if (s.source === "permission") {
     const what = c.command || c.target;
-    body = `<div class="cmd"><span class="tool">${esc(c.tool || "a tool")}</span>${c.copy ? copyButton(t.key) : ""}${what ? `<code>${esc(what)}</code>` : ""}</div>`;
+    body = `<div class="cmd"><span class="tool">${esc(c.tool || "a tool")}</span>${c.copy ? runButton(t.key, "", RUN_ALLOW) : ""}${what ? `<code>${esc(what)}</code>` : ""}</div>`;
   } else if (s.kind === "limit") {
     // Where the reset is, and how long it has been held. A reset already past
     // still says so: the session has not picked up again.
@@ -1341,16 +1346,59 @@ function copyButton(key, i = "", title = COPY_TITLE) {
   return `<button type="button" class="copy" data-sid="${esc(key)}"${i === "" ? "" : ` data-i="${esc(i)}"`} title="${esc(title)}">${now ? (COPIED.ok ? "copied" : "not copied") : "copy"}</button>`;
 }
 
+// The run button (`runcmd.py`): it runs the command in the session itself, from the
+// laptop or the phone. On a permission prompt that is answering "1. Yes"; on a command
+// the session asked you to run, it is typed into it as `! <command>`, so the output
+// lands in its conversation and it carries on. The page sends the session and which
+// command, never the command: the server reads it out of the roster again, and checks
+// the pane's screen before every key. A first tap arms it ("Sure? run"), a second runs
+// it: a phone is easily tapped by accident. A refusal says why; copy stays beside it for the laptop.
+const RUN = new Map();               // "key|i" -> {state: "sure"|"running"|"done"|"refused", note}
+const RUN_ALLOW = "Answer its permission prompt Yes: the session runs the command.";
+const RUN_TYPE = "Type it into the session as ! <command>: it runs there and the session reads the output. A guess from the session's words.";
+function runButton(key, i, title) {
+  const r = RUN.get(`${key}|${i}`) || {};
+  const label = { sure: "Sure? run", running: "running…", done: "sent", refused: "not run" }[r.state] || "run";
+  const at = `data-sid="${esc(key)}"${i === "" ? "" : ` data-i="${esc(i)}"`}`;
+  return `<button type="button" class="run${r.state === "sure" ? " sure" : ""}" ${at} title="${esc(title)}"${r.state === "running" ? " disabled" : ""}>${label}</button>`
+    + copyButton(key, i)
+    + (r.note ? `<span class="runnote${r.state === "refused" ? " bad" : ""}">${esc(r.note)}</span>` : "");
+}
+document.getElementById("main").addEventListener("click", async ev => {
+  const button = ev.target.closest("button.run");
+  if (!button) return;
+  ev.stopImmediatePropagation();
+  ev.preventDefault();
+  const key = button.dataset.sid, i = button.dataset.i || "", id = `${key}|${i}`;
+  const was = RUN.get(id) || {};
+  if (was.state === "running") return;
+  if (was.state !== "sure") {
+    RUN.set(id, { state: "sure" }); paint();
+    return setTimeout(() => { if (RUN.get(id)?.state === "sure") { RUN.delete(id); paint(); } }, 6000);
+  }
+  RUN.set(id, { state: "running" }); paint();
+  let r;
+  try {
+    const res = await fetch("/api/run", { method: "POST", headers: { "Content-Type": "application/json", "X-Fleet": "1" },
+      body: JSON.stringify(i === "" ? { key } : { key, i: Number(i) }) });
+    if (!res.ok) throw new Error((await res.text()).match(/<p>Message: (.*?)<\/p>/)?.[1] || `error ${res.status}`);
+    const out = await res.json();
+    r = out.ok ? { state: "done", note: out.did === "allowed" ? "allowed: the session is running it" : "typed into the session" }
+               : { state: "refused", note: out.reason || "refused" };
+  } catch (e) { r = { state: "refused", note: e.message }; }
+  RUN.set(id, r); paint();
+  setTimeout(() => { if (RUN.get(id) === r) { RUN.delete(id); paint(); } }, r.state === "done" ? 4000 : 20000);
+});
+
 // Commands the roster guessed in what a session said it needs from you, one
 // row each with its own button. The row repeats the command so it is plain
 // which one the button copies. Every word here is text a session wrote.
 function guessedBox(t) {
   const found = t.guessedCommands || [];
   if (!found.length) return "";
-  const title = `${COPY_TITLE} It is a guess from the session's words.`;
   // Not a stuck state: the box only borrows the layout of the one above it.
   return `<div class="stuck-box guessed">${found.map((command, i) =>
-    `<div class="cmd"><span class="tool">command</span>${copyButton(t.key, i, title)}<code>${esc(command)}</code></div>`).join("")}</div>`;
+    `<div class="cmd"><span class="tool">command</span>${runButton(t.key, i, RUN_TYPE)}<code>${esc(command)}</code></div>`).join("")}</div>`;
 }
 
 async function copyText(text) {

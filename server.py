@@ -30,6 +30,7 @@ import paste
 import poll
 import projects
 import remotectl
+import runcmd
 import snapshot
 import subprocess
 import tickets
@@ -314,6 +315,15 @@ def signs_of(roster):
     return {c["raw"]: c["track"]["signs"] for c in roster.get("columns", [])
             if c.get("kind") == "track" and (c.get("track") or {}).get("signs")}
 
+
+def runcmd_tile(key):
+    """The tile of one live session as the roster draws it now, or None: what a
+    run button may run is what the page was shown, read again on the server."""
+    with fleet.POLL:
+        rows, answered, _ = fleet.live()
+        data = fleet.roster(rows=rows, answered=answered)
+    return next((t for col in data["columns"] for t in col["sessions"] if t.get("key") == key), None)
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, body, ctype):
         raw = body.encode("utf-8")
@@ -414,7 +424,7 @@ class Handler(BaseHTTPRequestHandler):
 
     ROUTES = ("jump", "seen", "name", "line", "assign", "pin", "fold", "merge", "chime", "restore",
               "snapshot", "revive", "dismiss", "reopen", "ticket", "context", "notes", "keep",
-              "paste_copied", "paste_done", "desk_page", "desk_rung", "desk_tick", "desk_discard", "remote")
+              "paste_copied", "paste_done", "desk_page", "desk_rung", "desk_tick", "desk_discard", "remote", "run")
 
     def _desk_post(self):
         """A POST the desk relay answers (the phone's press): the Host and Origin are judged here, the way
@@ -526,6 +536,39 @@ class Handler(BaseHTTPRequestHandler):
         reread = lambda: (fleet.find(key) or (None, None))[1]
         done = remotectl.start(session, fleet.is_concierge(session), reread)
         log.event("remote", key=key, pid=session.get("pid"), name=session.get("name"), **done)
+        self._send(json.dumps(done), "application/json")
+
+    def _run(self, body):
+        """The run button (`runcmd`): the page names the session and which of its
+        commands (`i`, an index into its guessed commands, or none for its
+        permission prompt); the command itself is read out of the roster here."""
+        key, i = body.get("key"), body.get("i")
+        if not isinstance(key, str) or not (i is None or (isinstance(i, int) and not isinstance(i, bool))):
+            return self.send_error(400, "expected {key, i?}")
+        hit = fleet.find(key)
+        if not hit:
+            return self.send_error(404, "no such live session")
+        provider, session = hit
+        if provider.name != "claude":
+            return self._send(json.dumps({"ok": False, "reason": f"{provider.name} sessions cannot be typed into"}),
+                              "application/json")
+        tile = runcmd_tile(key)
+        if tile is None:
+            return self.send_error(404, "no such tile")
+        if i is None:
+            stuck = tile.get("stuck") or {}
+            c = stuck.get("context") or {}
+            command = c.get("command") if stuck.get("source") == "permission" and c.get("copy") else None
+        else:
+            found = tile.get("guessedCommands") or []
+            command = found[i] if 0 <= i < len(found) else None
+        if not command:
+            return self._send(json.dumps({"ok": False, "reason": "that command is no longer on its tile"}),
+                              "application/json")
+        reread = lambda: (fleet.find(key) or (None, None))[1]
+        done = runcmd.start(session, command, i is None, reread)
+        log.event("run", key=key, pid=session.get("pid"), name=session.get("name"),
+                  command=command, permission=i is None, **done)
         self._send(json.dumps(done), "application/json")
 
     def _chime(self, body):

@@ -1728,6 +1728,51 @@ def guessed_pass(browser):
     page.close()
 
 
+
+def run_pass(browser):
+    """The run button: a first tap arms it, a second sends the session and which of
+    its commands -- never the command -- and the answer is shown on the tile."""
+    cmd = "git push origin feature/maple-notes"
+    maple = ("maple", "maple", [
+        S("g1", "Vera", "idle", line="Notes drafted", need="Run `make test` and then `git push origin main`?",
+          commands=["make test", "git push origin main"]),
+        S("g4", "Aziz", "waiting", "waiting", note="permission prompt", line="Ship the notes",
+          stuck=prompts("Bash", cmd))])
+    fake = Fake(roster([maple]))
+    page = new_page(browser, fake)
+    seen = len(errors)
+    open_at(page)
+    page.wait_for_selector(".tile")
+    t = lambda sid: page.locator(f'.tile[data-sid="{sid}"]')
+    check("a run button beside every copy button",
+          t("g1").locator("button.run").count() == 2 and t("g4").locator("button.run").count() == 1)
+    posts = len(fake.posts)
+    t("g1").locator("button.run").nth(1).click()
+    page.wait_for_timeout(200)
+    check("the first tap only arms it, and sends nothing",
+          t("g1").locator("button.run").nth(1).inner_text() == "Sure? run" and not fake.of("/api/run"),
+          fake.posts[posts:])
+    fake.answer["/api/run"] = {"ok": True, "did": "ran"}
+    t("g1").locator("button.run").nth(1).click()
+    page.wait_for_timeout(300)
+    check("the second tap sends the session and the command's index, not its text",
+          fake.of("/api/run") == [{"key": "g1", "i": 1}], fake.of("/api/run"))
+    check("and the tile says it was typed into the session",
+          t("g1").locator(".runnote").all_inner_texts() == ["typed into the session"]
+          and "jumped" not in t("g1").get_attribute("class"), t("g1").locator(".runnote").all_inner_texts())
+    fake.answer["/api/run"] = {"ok": False, "reason": "its screen does not show this prompt with Yes selected"}
+    t("g4").locator("button.run").click()
+    t("g4").locator("button.run").click()
+    page.wait_for_timeout(300)
+    check("a permission prompt's run sends no index",
+          fake.of("/api/run")[-1] == {"key": "g4"}, fake.of("/api/run"))
+    check("a refusal says why, and copy is still there",
+          t("g4").locator("button.run").inner_text() == "not run"
+          and t("g4").locator(".runnote.bad").inner_text() == "its screen does not show this prompt with Yes selected"
+          and t("g4").locator("button.copy").count() == 1)
+    check("no page error", len(errors) == seen, errors[seen:])
+    page.close()
+
 class PasteFake(Fake):
     """A Fake that also keeps Pastes, as the server does: the text on request,
     a copy that marks and keeps, a done that removes."""
@@ -3258,6 +3303,7 @@ def main():
         about_pass(browser)
         needs_pass(browser)
         guessed_pass(browser)
+        run_pass(browser)
         paste_pass(browser)
         paste_stay_pass(browser)
         kinds_pass(browser)
