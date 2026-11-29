@@ -154,6 +154,52 @@ class TiroirOrigins(unittest.TestCase):
         self.assertEqual(resp.status, 400)  # let through, the body is not JSON
         self.assertIsNone(resp.getheader("Access-Control-Allow-Origin"))
 
+    # --- what an outside page may read back ---------------------------------------------
+
+    def test_the_answer_to_a_listed_origin_carries_no_command_or_directory(self):
+        leaky = {"ok": False, "did": "opened", "reason": "its directory is gone: /home/x/secret",
+                 "ran": ["wezterm cli spawn --cwd /home/x/secret -- claude --resume abc"], "cwd": "/home/x/secret"}
+        session = {"pid": 7, "name": "tarek"}
+        cases = (("/api/reopen", json.dumps({"id": SID}).encode(), mock.patch.object(server, "reopen", return_value=leaky)),
+                 ("/api/jump", b'{"key": "claude:abc"}', mock.patch.object(fleet, "jump_to", return_value=leaky)))
+        for route, body, patch in cases:
+            with self.subTest(route=route), patch, \
+                    mock.patch.object(fleet, "find", return_value=("claude", session)), mock.patch.object(fleet, "mark_seen"):
+                conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+                self.addCleanup(conn.close)
+                conn.request("POST", route, body=body, headers={
+                    "Host": f"127.0.0.1:{self.port}", "Origin": TIROIR, "X-Fleet": "1"})
+                resp = conn.getresponse()
+                raw = resp.read().decode()
+                self.assertEqual(resp.status, 200)
+                answer = json.loads(raw)
+                self.assertIn("ok", answer)
+                for key in ("ran", "cwd", "reason"):
+                    self.assertNotIn(key, answer)
+                self.assertNotIn("/home/x", raw)
+                self.assertNotIn("claude --resume", raw)
+
+    def test_this_servers_own_page_still_gets_the_whole_answer(self):
+        whole = {"ok": True, "did": "opened", "ran": ["wezterm cli spawn"]}
+        with mock.patch.object(server, "reopen", return_value=whole):
+            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            self.addCleanup(conn.close)
+            conn.request("POST", "/api/reopen", body=json.dumps({"id": SID}).encode(), headers={
+                "Host": f"127.0.0.1:{self.port}", "Origin": f"http://127.0.0.1:{self.port}", "X-Fleet": "1"})
+            resp = conn.getresponse()
+            self.assertEqual(json.loads(resp.read()), whole)
+
+    # --- a body that is JSON but not an object ------------------------------------------
+
+    def test_a_body_that_is_not_an_object_gets_a_400(self):
+        for route in ("/api/reopen", "/api/jump", "/api/line"):
+            for body in (b"null", b"[]", b"1", b'"x"', b"true", b"[1]"):
+                with self.subTest(route=route, body=body):
+                    resp = self.send("POST", route, origin=f"http://127.0.0.1:{self.port}", body=body)
+                    self.assertEqual(resp.status, 400)
+        # and the server keeps serving
+        self.assertEqual(self.send("POST", "/api/jump", origin=f"http://127.0.0.1:{self.port}", body=b"{}").status, 400)
+
     # --- the list -------------------------------------------------------------------------
 
     def test_adding_a_tiroir_is_one_more_entry(self):
