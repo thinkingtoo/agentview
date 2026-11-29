@@ -46,7 +46,7 @@ class TiroirOrigins(unittest.TestCase):
         headers.update(extra or {})
         conn.request(method, route, body=body if body is not None else b"not json", headers=headers)
         resp = conn.getresponse()
-        resp.read()
+        resp.body = resp.read()
         return resp
 
     def preflight(self, route, origin=TIROIR, host="same"):
@@ -189,6 +189,14 @@ class TiroirOrigins(unittest.TestCase):
             resp = conn.getresponse()
             self.assertEqual(json.loads(resp.read()), whole)
 
+    def test_this_servers_own_origin_on_the_list_still_gets_the_whole_answer(self):
+        own = f"http://127.0.0.1:{self.port}"
+        self.listed.append(own)
+        whole = {"ok": False, "reason": "its directory is gone: /home/x", "ran": []}
+        with mock.patch.object(server, "reopen", return_value=whole):
+            resp = self.send("POST", "/api/reopen", origin=own, body=json.dumps({"id": SID}).encode())
+        self.assertEqual(json.loads(resp.body), whole)
+
     # --- a body that is JSON but not an object ------------------------------------------
 
     def test_a_body_that_is_not_an_object_gets_a_400(self):
@@ -197,6 +205,7 @@ class TiroirOrigins(unittest.TestCase):
                 with self.subTest(route=route, body=body):
                     resp = self.send("POST", route, origin=f"http://127.0.0.1:{self.port}", body=body)
                     self.assertEqual(resp.status, 400)
+                    self.assertIn("error", json.loads(resp.body))
         # and the server keeps serving
         self.assertEqual(self.send("POST", "/api/jump", origin=f"http://127.0.0.1:{self.port}", body=b"{}").status, 400)
 

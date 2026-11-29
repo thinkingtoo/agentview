@@ -431,7 +431,7 @@ class Handler(BaseHTTPRequestHandler):
         """The JSON a route answers with. A page on a listed tiroir origin reads only whether it
         worked and what was done: the command run, the working directory and a path in a reason
         stay on this machine."""
-        if getattr(self, "_cors", None):
+        if getattr(self, "_cors", None) and not self._origin_ok():  # this server's own page, if listed, is not outside
             done = {k: v for k, v in done.items() if k in ("ok", "did")}
         return json.dumps(done)
 
@@ -459,7 +459,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self._body()
         except ValueError:
-            return self.send_error(400, "expected JSON")
+            raw = json.dumps({"error": "expected a JSON object"}).encode("utf-8")
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            return self.wfile.write(raw)
 
         if self.path.startswith("/api/log"):
             return self._log(body)

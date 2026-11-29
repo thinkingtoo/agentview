@@ -1071,7 +1071,8 @@ tiroir in `config.json`, one line per tiroir, shipped empty in `config.example.j
 "tiroir_origins": ["https://first.tiroir.example"]
 ```
 
-An entry is `scheme://host[:port]`, compared exactly. For a listed origin the server answers the
+An entry is `scheme://host[:port]`, compared exactly; one with a path, a `?` or `#`, user info or any
+whitespace is ignored. For a listed origin the server answers the
 preflight (`OPTIONS`) with CORS and `Access-Control-Allow-Private-Network: true`, and lets its POST
 through on those two routes, `X-Fleet` header and a Host naming this server still required. No other
 route, no other origin, no other Host. Read on every request: no restart. Chrome asks the person
@@ -1079,7 +1080,9 @@ once per origin and profile.
 
 **What a listed origin can do:** it trusts the origin, not a page. Any HTML served from it can
 raise a pane of any live session it knows the key of, and reopen an ended session by its id. It
-cannot read a reply to anything else, rename, dismiss or read a Paste. Never list a client's tiroir
+cannot read a reply to anything else, rename, dismiss or read a Paste. Its answer to a jump or a
+reopen is `ok` and `did` only: the command run, the working directory and the reason stay on this
+machine. A body that is JSON but not an object is a 400 with a JSON error, on every POST route. Never list a client's tiroir
 without Thierry.
 
 ### Found items and `desk_found_repos`
