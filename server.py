@@ -58,7 +58,9 @@ def _site(origin):
     or IPv4 address, no path, query, fragment or user. A left-out port is the scheme's default;
     port 0 and an IPv6 address (`.hostname` drops its brackets) are refused, not guessed."""
     try:
-        parts = urllib.parse.urlsplit(origin.strip())
+        if any(c.isspace() or c in "?#\x00" for c in origin):  # `…org?` parses with an empty query
+            return None
+        parts = urllib.parse.urlsplit(origin)
         port = DEFAULT_PORT.get(parts.scheme) if parts.port is None else parts.port
     except ValueError:
         return None
@@ -420,7 +422,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def _body(self):
         length = int(self.headers.get("Content-Length", 0))
-        return json.loads(self.rfile.read(length) or "{}")
+        body = json.loads(self.rfile.read(length) or "{}")
+        if not isinstance(body, dict):  # `null`, `[]`, `1`: JSON, but nothing a route can `.get` from
+            raise ValueError("expected a JSON object")
+        return body
+
+    def _answer(self, done):
+        """The JSON a route answers with. A page on a listed tiroir origin reads only whether it
+        worked and what was done: the command run, the working directory and a path in a reason
+        stay on this machine."""
+        # An origin that is exactly the one the request came to (scheme, host, port) is this server's own page.
+        if getattr(self, "_cors", None) and _site(self._cors) != _site("http://" + self.headers.get("Host", "")):
+            done = {k: v for k, v in done.items() if k in ("ok", "did")}
+        return json.dumps(done)
 
     ROUTES = ("jump", "seen", "name", "line", "assign", "pin", "fold", "merge", "chime", "restore",
               "snapshot", "revive", "dismiss", "reopen", "ticket", "context", "notes", "keep",
@@ -446,7 +460,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self._body()
         except ValueError:
-            return self.send_error(400, "expected JSON")
+            raw = json.dumps({"error": "expected a JSON object"}).encode("utf-8")
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            return self.wfile.write(raw)
 
         if self.path.startswith("/api/log"):
             return self._log(body)
@@ -518,7 +537,7 @@ class Handler(BaseHTTPRequestHandler):
             fleet.mark_seen(key, session)
         log.event("jumped", key=key, pid=session.get("pid"),
                   name=session.get("name"), **done)
-        self._send(json.dumps(done), "application/json")
+        self._send(self._answer(done), "application/json")
 
     def _remote(self, body):
         """Put a session under Remote Control from the phone (`remotectl`): the page
@@ -758,7 +777,7 @@ class Handler(BaseHTTPRequestHandler):
         sid = body.get("id")
         if not isinstance(sid, str) or not claude.SID_RE.match(sid):
             return self.send_error(400, "expected {id}")
-        self._send(json.dumps(reopen(sid)), "application/json")
+        self._send(self._answer(reopen(sid)), "application/json")
 
     def _ticket(self, body):
         repo, number = body.get("repo"), body.get("number")
