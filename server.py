@@ -431,7 +431,8 @@ class Handler(BaseHTTPRequestHandler):
         """The JSON a route answers with. A page on a listed tiroir origin reads only whether it
         worked and what was done: the command run, the working directory and a path in a reason
         stay on this machine."""
-        if getattr(self, "_cors", None) and not self._origin_ok():  # this server's own page, if listed, is not outside
+        # An origin that is exactly the one the request came to (scheme, host, port) is this server's own page.
+        if getattr(self, "_cors", None) and _site(self._cors) != _site("http://" + self.headers.get("Host", "")):
             done = {k: v for k, v in done.items() if k in ("ok", "did")}
         return json.dumps(done)
 

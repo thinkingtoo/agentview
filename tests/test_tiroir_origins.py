@@ -197,6 +197,14 @@ class TiroirOrigins(unittest.TestCase):
             resp = self.send("POST", "/api/reopen", origin=own, body=json.dumps({"id": SID}).encode())
         self.assertEqual(json.loads(resp.body), whole)
 
+    def test_the_other_loopback_name_is_still_an_outside_origin(self):
+        alias = f"http://localhost:{self.port}"
+        self.listed.append(alias)
+        whole = {"ok": True, "did": "opened", "ran": ["wezterm"]}
+        with mock.patch.object(server, "reopen", return_value=whole):
+            resp = self.send("POST", "/api/reopen", origin=alias, body=json.dumps({"id": SID}).encode())
+        self.assertEqual(json.loads(resp.body), {"ok": True, "did": "opened"})
+
     # --- a body that is JSON but not an object ------------------------------------------
 
     def test_a_body_that_is_not_an_object_gets_a_400(self):

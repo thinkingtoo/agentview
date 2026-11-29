@@ -1082,7 +1082,7 @@ once per origin and profile.
 raise a pane of any live session it knows the key of, and reopen an ended session by its id. It
 cannot read a reply to anything else, rename, dismiss or read a Paste. Its answer to a jump or a
 reopen is `ok` and `did` only: the command run, the working directory and the reason stay on this
-machine. A body that is JSON but not an object is a 400 with a JSON error, on every POST route. Never list a client's tiroir
+machine. A body that is JSON but not an object is a 400 with a JSON error, on every `/api/` route. Never list a client's tiroir
 without Thierry.
 
 ### Found items and `desk_found_repos`
