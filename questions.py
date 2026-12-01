@@ -104,11 +104,14 @@ def waiting(root=None):
             data = lines.read_bounded(str(path), MAX_BYTES + 1)
             # None: the read gave up (or the file is no plain file). The file is still here and
             # not answered, so the card it had stays.
-            question = _held.get(path) if data is None else _parse(path, data)
+            # (a directory or a pipe in its place gave up too, but holds no question: no card)
+            stalled = data is None and path.is_file()
+            question = _held.get(path) if stalled else _parse(path, data)
             if question:
                 found.append(question)
                 now_held[path] = question
-    _held.clear()
+    for path in [p for p in _held if root in p.parents]:     # another root's cards are not this poll's to drop
+        del _held[path]
     _held.update(now_held)
     found.sort(key=lambda q: (q["asked_at"], q["track"], q["id"]))
     return found

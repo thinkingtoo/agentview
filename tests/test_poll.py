@@ -195,10 +195,6 @@ class Banners(Base):
         self.assertEqual(got["banners"], [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Sequence(unittest.TestCase):
     """headless-workers 27: the order of snapshots comes from the server, assigned under the poll lock."""
 
@@ -227,9 +223,9 @@ class Sequence(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertLess(got[0], after)
 
-    def test_a_restart_does_not_start_the_numbers_over(self):
-        before = self.one()["seq"]
-        import importlib
-        importlib.reload(poll)
-        self.assertGreater(poll.round(providers=[Fake()], now=NOW, marks_path=Path(self.tmp) / "m.json",
-                                      lines_root=Path(self.tmp) / "l")["seq"], before)
+    def test_the_numbers_start_at_the_clock_so_a_restart_does_not_start_them_over(self):
+        self.assertGreater(self.one()["seq"], int((time.time() - 3600) * 1000))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -151,7 +151,7 @@ The roster's list of every session on the machine, routines and finished session
 _Avoid_: blocks
 
 **Question**:
-What a session put to the person with `boss-ask` (the claude-boss plugin), one file each, open while it has no answer. Shown as its own card in a strip above the columns, with options, free text and "no answer"; not a project card. The click writes the answer file; an answer is a choice, never consent.
+What a session put to the person with `boss-ask` (the claude-boss plugin), one file each, open while it has no answer. Shown as its own card in a strip above the columns, with options, free text and "no answer"; not a project card. The click writes the answer file; an answer is a choice, never consent. A read of its file that gives up keeps the card the last poll drew while the file is still there and unanswered.
 _Avoid_: prompt, dialog
 
 **Pin (a session)**:
@@ -165,5 +165,5 @@ Visible evidence that a session is still making progress, including while it wai
 _Avoid_: activity, liveness
 
 **Round**:
-One poll of the overview: ask every provider, build the roster, settle what is forgotten, sweep the Pastes. A provider that fails or stalls is reported and the round goes on without it; what belongs to that provider is not forgotten that round, and session lines are forgotten only on a round every provider answered. Module `poll.py`, entry `poll.round`.
+One poll of the overview: ask every provider, build the roster, settle what is forgotten, sweep the Pastes. A provider that fails or stalls is reported and the round goes on without it; what belongs to that provider is not forgotten that round, and session lines are forgotten only on a round every provider answered. Each round carries a `seq` taken under the poll lock; the page draws no snapshot older than the one it already drew. Module `poll.py`, entry `poll.round`.
 _Avoid_: poll cycle, refresh, tick (the chime's)

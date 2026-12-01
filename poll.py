@@ -31,7 +31,8 @@ def round(providers=None, now=None, marks_path=None, lines_root=None):
     and a temporary directory and patches nothing.
 
     Returns the roster (`columns`, `counts`, `banners`, `flags`, `pastes`,
-    `kept`) with `seq`, the order of this snapshot among the server's, and `providers`: `{name: {"ok": True}}` for each that answered,
+    `kept`, `questions`) with `seq`, the order of this snapshot among the server's, and
+    `providers`: `{name: {"ok": True}}` for each that answered,
     `{"ok": False, "error": why}` for each that did not, this round or at
     start-up (`providers.broken`).
     """

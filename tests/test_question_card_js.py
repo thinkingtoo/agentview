@@ -114,10 +114,6 @@ class TheStrip(unittest.TestCase):
         self.assertIn("askKey", click)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class TheOrderOfRounds(unittest.TestCase):
     def test_an_older_snapshot_than_the_one_drawn_is_stale(self):
@@ -130,3 +126,7 @@ class TheOrderOfRounds(unittest.TestCase):
     def test_a_reply_with_no_seq_is_never_stale(self):
         self.assertFalse(node("staleRound(undefined, 6)"))
         self.assertFalse(node("staleRound(null, 6)"))
+
+
+if __name__ == "__main__":
+    unittest.main()

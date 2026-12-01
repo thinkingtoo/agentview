@@ -83,6 +83,22 @@ class OnThePage(Cards):
         with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
             self.assertEqual(self.roster()["questions"], [])
 
+    def test_a_stalled_read_of_something_that_is_no_file_drops_the_card(self):
+        self.ask("q7")
+        self.roster()
+        path = self.root / "maple" / "q7.json"
+        path.unlink()
+        path.mkdir()
+        with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
+            self.assertEqual(self.roster()["questions"], [])
+
+    def test_a_poll_of_another_root_does_not_drop_this_roots_held_card(self):
+        self.ask("q7")
+        self.roster()
+        questions.waiting(self.tmp / "elsewhere")
+        with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
+            self.assertEqual([q["id"] for q in self.roster()["questions"]], ["q7"])
+
     def test_a_file_that_now_holds_no_question_drops_the_card(self):
         self.ask("q7")
         self.roster()
