@@ -535,6 +535,7 @@ let DESK_RUNG = "";         // what the desk's daily ring said, shown under the 
 let DESK_FAILED = false;    // the server could not keep the day the desk rang: no more rings this page
 let DESK_RINGING = false;   // a ring is sounding and not yet reported to the server
 let KEPT = [];              // the roster's `kept`: Pastes of sessions no longer on the machine
+let ANSWERED = new Set();   // cards clicked, until the roster stops listing them
 let QUESTIONS = [];         // the roster's `questions`: asked with `boss-ask`, not answered yet
 let COUNTS = {};            // the roster's header counts: needs, stuck, moving
 let BANNERS = [];           // what is wrong with the whole machine, as the roster said
@@ -791,7 +792,7 @@ async function load() {
     deskRing(merges_ring);
     KEPT = Array.isArray(kept) ? kept.filter(k => k && typeof k.key === "string" && Array.isArray(k.pastes)) : [];
     BANNERS = Array.isArray(banners) ? banners : [];
-    QUESTIONS = Array.isArray(questions) ? questions : [];
+    QUESTIONS = liveQuestions(questions, ANSWERED);
     paint();
     // Only now, after this poll was drawn and announced on the old page: the chime for a session
     // that just started waiting must play first, and the reload waits for it to finish.
@@ -1603,6 +1604,15 @@ function answerBody(q, picked, text, act) {
 // Cards are kept, not repainted: a poll must not take the words being typed, or the caret.
 const askKey = q => `${q.track}/${q.id}/${q.asked_at}`;
 
+// A poll that took its snapshot before a click and landed after it still lists the question: the keys
+// of answered cards are held back until a roster no longer has them.
+function liveQuestions(raw, answered) {
+  const list = Array.isArray(raw) ? raw : [];
+  const listed = new Set(list.map(askKey));
+  answered.forEach(key => { if (!listed.has(key)) answered.delete(key); });
+  return list.filter(q => !answered.has(askKey(q)));
+}
+
 function drawQuestions() {
   const box = document.getElementById("asks");
   const had = new Map([...box.children].map(el => [el.dataset.ask, el]));
@@ -1649,6 +1659,7 @@ document.getElementById("asks").addEventListener("click", async ev => {
     // 409: answered already, from another tab. Either way the card is done.
     if (!r.ok && r.status !== 409) throw new Error(r.statusText);
     card.remove();
+    ANSWERED.add(askKey(q));
     QUESTIONS = QUESTIONS.filter(x => askKey(x) !== askKey(q));
     load();
   } catch (e) {

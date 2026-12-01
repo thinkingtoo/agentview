@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -200,6 +201,60 @@ class AgainstAWithdrawal(Cards):
         thread.join(10)
         self.assertEqual(refused, [404])
         self.assertFalse((self.root / "maple" / "q7.answer.json").exists())
+
+
+class AgainstWhatBossAskNeverWrites(Cards):
+    def test_a_fifo_named_lock_answers_or_refuses_at_once(self):
+        self.ask()
+        os.mkfifo(self.root / "maple" / ".lock")
+        done = []
+
+        def click():
+            try:
+                questions.answer("maple", "q7", choices=["Yes"])
+                done.append(200)
+            except questions.Refused as err:
+                done.append(err.code)
+
+        thread = threading.Thread(target=click, daemon=True)
+        thread.start()
+        thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(done, [500])
+        self.assertFalse((self.root / "maple" / "q7.answer.json").exists())
+
+    def test_a_fifo_named_lock_with_a_reader_is_refused_at_once(self):
+        self.ask()
+        fifo = self.root / "maple" / ".lock"
+        os.mkfifo(fifo)
+        reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        done = []
+        thread = threading.Thread(target=lambda: done.append(self._code()), daemon=True)
+        thread.start()
+        thread.join(5)
+        self.assertEqual(done, [500])
+
+    def _code(self):
+        try:
+            questions.answer("maple", "q7", choices=["Yes"])
+            return 200
+        except questions.Refused as err:
+            return err.code
+
+    def test_a_question_file_that_stalls_does_not_hold_the_poll(self):
+        self.ask()
+        with mock.patch("lines._plain_bytes", lambda path, limit: time.sleep(30)), \
+                mock.patch("lines.READ_BUDGET", 0.2):
+            started = time.monotonic()
+            self.assertEqual(questions.waiting(self.root), [])
+            self.assertLess(time.monotonic() - started, 5)
+
+    def test_an_asked_at_too_large_for_a_float_is_no_card_and_the_roster_stands(self):
+        self.ask("q8", asked_at=1.0)
+        (self.root / "maple" / "q9.json").write_text(
+            '{"id": "q9", "text": "x", "options": [{"label": "A"}], "asked_at": 1' + "0" * 309 + "}")
+        self.assertEqual([q["id"] for q in self.roster()["questions"]], ["q8"])
 
 
 if __name__ == "__main__":
