@@ -10,6 +10,7 @@ every provider answered (ADR-0001).
 """
 import itertools
 import time
+import uuid
 
 import fleet
 import lines
@@ -20,8 +21,11 @@ import providers as provider_registry
 
 
 # The order of snapshots. Taken under the poll lock, so the round that gets the lock later is the
-# newer one whatever order the requests reached the server in. It starts at the clock, in
-# milliseconds (a number a page can hold), so a restart does not start the numbers over.
+# newer one whatever order the requests reached the server in. The count starts at the clock in ms (so a tab still running the page from before `EPOCH` existed
+# keeps ordering after a restart) and belongs to
+# this server instance, named by `EPOCH`: a restart is a new instance, so the clock (which may have
+# gone backward) takes no part in the order. A page orders by `seq` only within one epoch.
+EPOCH = uuid.uuid4().hex
 _seq = itertools.count(int(time.time() * 1000))
 
 
@@ -31,7 +35,7 @@ def round(providers=None, now=None, marks_path=None, lines_root=None):
     and a temporary directory and patches nothing.
 
     Returns the roster (`columns`, `counts`, `banners`, `flags`, `pastes`,
-    `kept`, `questions`) with `seq`, the order of this snapshot among the server's, and
+    `kept`, `questions`) with `seq`, the order of this snapshot among this instance's, `epoch`, the instance, and
     `providers`: `{name: {"ok": True}}` for each that answered,
     `{"ok": False, "error": why}` for each that did not, this round or at
     start-up (`providers.broken`).
@@ -66,4 +70,4 @@ def round(providers=None, now=None, marks_path=None, lines_root=None):
         paste.sweep(paste_root)
     status = {name: {"ok": True} for name in answered}
     status.update({name: {"ok": False, "error": why} for name, why in failed.items()})
-    return {**data, "providers": status, "seq": seq}
+    return {**data, "providers": status, "seq": seq, "epoch": EPOCH}

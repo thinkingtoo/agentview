@@ -535,6 +535,8 @@ let DESK_RUNG = "";         // what the desk's daily ring said, shown under the 
 let DESK_FAILED = false;    // the server could not keep the day the desk rang: no more rings this page
 let DESK_RINGING = false;   // a ring is sounding and not yet reported to the server
 let KEPT = [];              // the roster's `kept`: Pastes of sessions no longer on the machine
+const PAST_EPOCHS = [];     // server instances the tab has moved past
+let APPLIED_EPOCH = null;  // the server instance that numbered it; a new instance restarts the count
 let APPLIED_SEQ = 0;        // the newest roster snapshot drawn (the server numbers them under its poll lock)
 let ANSWERED = new Set();   // cards clicked, until the roster stops listing them
 let QUESTIONS = [];         // the roster's `questions`: asked with `boss-ask`, not answered yet
@@ -759,7 +761,10 @@ function staleAndFree(build) {
 
 // A snapshot older than the one on the page: two polls that reach the server out of order must not
 // draw the older over the newer. The server's number, not the order the browser started them in.
-function staleRound(seq, applied) {
+// A new server instance (another epoch) restarts the count, so its first round is never older.
+// An epoch the tab has already moved past (`past`) is stale whatever its seq: a delayed reply of the old instance.
+function staleRound(seq, applied, epoch, appliedEpoch, past) {
+  if (epoch !== appliedEpoch) return Array.isArray(past) && past.includes(epoch);
   return typeof seq === "number" && seq < applied;
 }
 
@@ -774,10 +779,13 @@ async function load() {
     // Checked again on the far side of the await: a poll that set off a
     // moment before you clicked would otherwise land now and wipe the field
     // you have already started typing in.
-    const { flags, columns, counts, banners, chime, providers, restore, saved, closed, pastes, kept, questions, merges, merges_ring, build, seq } = await r.json();
+    const { flags, columns, counts, banners, chime, providers, restore, saved, closed, pastes, kept, questions, merges, merges_ring, build, seq, epoch } = await r.json();
     if (busyWithUser()) return;
-    if (staleRound(seq, APPLIED_SEQ)) return;
-    if (typeof seq === "number") APPLIED_SEQ = seq;
+    if (staleRound(seq, APPLIED_SEQ, epoch, APPLIED_EPOCH, PAST_EPOCHS)) return;
+    if (typeof seq === "number") {
+      if (epoch !== APPLIED_EPOCH && APPLIED_EPOCH !== null) PAST_EPOCHS.push(APPLIED_EPOCH);
+      APPLIED_SEQ = seq; APPLIED_EPOCH = epoch;
+    }
     // Keep the displayed roster through the first missed reply. A second
     // miss shows the partial roster, so a prolonged outage cannot freeze it.
     const missed = Object.entries(providers || {}).some(([name, p]) =>
