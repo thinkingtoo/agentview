@@ -12,8 +12,9 @@ HTML = (Path(__file__).resolve().parent.parent / "index.html").read_text(encodin
 
 def lifted():
     esc = re.search(r"^const esc = .*\n", HTML, re.M).group(0)
-    return esc + "".join(re.search(rf"^function {n}\(.*?^}}\n", HTML, re.S | re.M).group(0)
-                         for n in ("questionCard", "answerBody"))
+    ask_key = re.search(r"^const askKey = .*\n", HTML, re.M).group(0)
+    return esc + ask_key + "".join(re.search(rf"^function {n}\(.*?^}}\n", HTML, re.S | re.M).group(0)
+                         for n in ("questionCard", "answerBody", "liveQuestions"))
 
 
 def node(expression):
@@ -49,6 +50,18 @@ class TheCard(unittest.TestCase):
         self.assertNotIn("recommended", card().lower())
         options = [Q["options"][0], {**Q["options"][1], "recommended": True}]
         self.assertEqual(card(options=options).lower().count("recommended"), 1)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class APollThatLandsAfterTheClick(unittest.TestCase):
+    def test_does_not_bring_back_an_answered_card_until_the_roster_stops_listing_it(self):
+        qs = json.dumps([Q])
+        got = node(f"(() => {{ const done = new Set(['maple/q7/1']); "
+                   f"const a = liveQuestions({qs}, done).length; "
+                   f"const kept = done.has('maple/q7/1'); "
+                   f"const b = liveQuestions([], done).length; "
+                   f"return [a, kept, done.size, b, liveQuestions({qs}, done).length]; }})()")
+        self.assertEqual(got, [0, True, 0, 0, 1])
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
