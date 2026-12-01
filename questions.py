@@ -18,6 +18,7 @@ import json
 import math
 import os
 import re
+import stat
 import tempfile
 import time
 
@@ -57,7 +58,7 @@ def _option(raw):
 
 def _read(path):
     """The question in this file, or None when it holds none."""
-    data = lines.read_plain(str(path), MAX_BYTES + 1)
+    data = lines.read_bounded(str(path), MAX_BYTES + 1)
     if data is None or len(data) > MAX_BYTES:
         return None
     try:
@@ -70,7 +71,7 @@ def _read(path):
                 "asked_at": asked_at if isinstance(asked_at, (int, float)) and math.isfinite(asked_at) else 0,
                 "text": raw["text"], "multi": raw.get("multi") is True,
                 "options": [_option(o) for o in raw["options"]]}
-    except (ValueError, KeyError, TypeError, RecursionError):
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError):
         return None
 
 
@@ -98,12 +99,21 @@ def waiting(root=None):
 @contextlib.contextmanager
 def _locked(folder):
     """The lock `boss-ask` holds while it withdraws: a question is not answered and withdrawn both."""
+    # Opened without waiting: a FIFO named `.lock` would hold the click for ever, and only a
+    # regular file is a lock.
     try:
-        held = open(folder / ".lock", "a")
+        fd = os.open(folder / ".lock", os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NONBLOCK | os.O_NOCTTY, 0o666)
     except FileNotFoundError:
         raise Refused(404, "no such question") from None
     except OSError as err:
         raise Refused(500, f"could not lock the question: {err.strerror}") from None
+    held = os.fdopen(fd, "a")
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Refused(500, "could not lock the question: not a plain file")
+    except BaseException:
+        held.close()
+        raise
     with held:
         fcntl.flock(held, fcntl.LOCK_EX)    # released on close
         yield
