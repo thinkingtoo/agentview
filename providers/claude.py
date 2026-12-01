@@ -30,7 +30,7 @@ from providers.minutes import (KEEP_MINUTES, blank_counts as _blank_counts,
 
 
 def claude_dir():
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude")))
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
 def helper_dir(cfg=None):
