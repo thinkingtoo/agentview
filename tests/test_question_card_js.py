@@ -119,6 +119,14 @@ class TheOrderOfRounds(unittest.TestCase):
     def test_an_older_snapshot_than_the_one_drawn_is_stale(self):
         self.assertTrue(node("staleRound(5, 6)"))
 
+    def test_a_new_epoch_is_never_stale_even_with_a_lower_seq(self):
+        # The clock went backward and the server restarted: its count is below the one the tab drew.
+        self.assertFalse(node("staleRound(3, 9000, 'b', 'a')"))
+
+    def test_the_same_epoch_still_orders_by_seq(self):
+        self.assertTrue(node("staleRound(5, 6, 'a', 'a')"))
+        self.assertFalse(node("staleRound(6, 6, 'a', 'a')"))
+
     def test_the_same_or_a_newer_one_is_not(self):
         self.assertFalse(node("staleRound(6, 6)"))
         self.assertFalse(node("staleRound(7, 6)"))

@@ -8,6 +8,7 @@ Everything here is reached through `poll.round` and what the stores say
 afterwards; nothing is patched but the config path (and the live budget, to
 make a stall short).
 """
+import importlib
 import os
 import shutil
 import sys
@@ -115,7 +116,7 @@ class Answering(Base):
 
     def test_the_result_is_what_the_page_reads(self):
         got = self.round(Fake([minimal()]))
-        self.assertEqual(set(got), {"columns", "counts", "banners", "flags", "pastes", "kept", "providers", "questions", "seq"})
+        self.assertEqual(set(got), {"columns", "counts", "banners", "flags", "pastes", "kept", "providers", "questions", "seq", "epoch"})
         self.assertEqual(got["columns"][0]["sessions"][0]["key"], "fake:s1")
 
 
@@ -223,8 +224,17 @@ class Sequence(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertLess(got[0], after)
 
-    def test_the_numbers_start_at_the_clock_so_a_restart_does_not_start_them_over(self):
-        self.assertGreater(self.one()["seq"], int((time.time() - 3600) * 1000))
+    def test_the_order_belongs_to_an_instance_named_by_the_epoch_not_to_the_clock(self):
+        a, b = self.one(), self.one()
+        self.assertTrue(a["epoch"])
+        self.assertEqual(a["epoch"], b["epoch"])
+
+    def test_a_restart_is_a_new_epoch_whatever_the_clock_did(self):
+        # A restart after the clock went backward starts a lower count; the page tells it apart by epoch.
+        first = poll.EPOCH
+        importlib.reload(poll)
+        self.addCleanup(importlib.reload, poll)
+        self.assertNotEqual(poll.EPOCH, first)
 
 
 if __name__ == "__main__":
