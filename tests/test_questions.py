@@ -142,6 +142,25 @@ class TheClick(Cards):
                 self.assertEqual(self.post("/api/answer_question", {"track": track, "id": qid, "no_answer": True}), 400)
         self.assertEqual(list(self.root.rglob("*.answer.json")), [])
 
+    def test_what_was_typed_does_not_reach_the_event_log(self):
+        self.ask()
+        seen = []
+        with mock.patch("log.event", lambda kind, **fields: seen.append(json.dumps(fields, default=str))), \
+                mock.patch("log.timed", lambda *a, **k: __import__("contextlib").nullcontext()):
+            self.assertEqual(self.answer(choices=["Yes"], text="private words"), 200)
+        self.assertTrue(seen)
+        self.assertNotIn("private words", " ".join(seen))
+
+    def test_a_question_of_the_largest_size_boss_ask_allows_is_still_a_card(self):
+        self.ask(text="\U0001F600" * 4000, options=[{"label": "x", "description": "\U0001F600" * 300}] * 12)
+        (self.root / "maple" / "q7.json").write_text(json.dumps(
+            json.loads((self.root / "maple" / "q7.json").read_text())))     # as boss-ask writes it: \u escapes
+        self.assertEqual([q["id"] for q in self.roster()["questions"]], ["q7"])
+
+    def test_a_time_that_is_not_a_number_the_page_can_read_is_zero(self):
+        self.ask(asked_at=float("inf"))
+        self.assertEqual([q["asked_at"] for q in self.roster()["questions"]], [0])
+
     def test_only_the_page_itself_may_answer(self):
         self.ask()
         body = json.dumps({"track": "maple", "id": "q7", "choices": ["Yes"]}).encode()

@@ -441,6 +441,8 @@ class Handler(BaseHTTPRequestHandler):
               "snapshot", "revive", "dismiss", "reopen", "ticket", "context", "notes", "keep",
               "paste_copied", "paste_done", "desk_page", "desk_rung", "desk_tick", "desk_discard", "remote", "run", "answer_question")
 
+    PRIVATE = ("answer_question",)
+
     def _desk_post(self):
         """A POST the desk relay answers (the phone's press): the Host and Origin are judged here, the way
         `_local` judges them, but the page cannot send X-Fleet, so a POST with no Origin at all is refused instead."""
@@ -475,8 +477,10 @@ class Handler(BaseHTTPRequestHandler):
                 # Every action is written down. A tab that ends up called
                 # something surprising can then be traced back to the click
                 # that did it, which is exactly the trail that was missing.
-                log.event("action", what=name, asked=body)
-                with log.timed(f"action.{name}", 2.0, asked=body):
+                # An answer's words stay in its answer file, not in a log that is kept and read.
+                shown = {k: body.get(k) for k in ("track", "id")} if name in self.PRIVATE else body
+                log.event("action", what=name, asked=shown)
+                with log.timed(f"action.{name}", 2.0, asked=shown):
                     return getattr(self, f"_{name}")(body)
         return self.send_error(404)
 

@@ -15,6 +15,7 @@ here, so an answer is a choice, never consent.
 import contextlib
 import fcntl
 import json
+import math
 import os
 import re
 import tempfile
@@ -25,7 +26,7 @@ import projects
 
 TRACK = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}")     # no dot: `<id>.answer` is a file
-MAX_BYTES = 64 * 1024
+MAX_BYTES = 256 * 1024     # `boss-ask` allows about 8,000 characters, each at most 12 bytes once escaped
 TEXT_MAX = 4000
 
 
@@ -66,7 +67,7 @@ def _read(path):
         asked_at = raw.get("asked_at")
         return {"track": path.parent.name, "id": path.stem, "sid": str(raw.get("sid") or ""),
                 "asker": str(raw.get("asker") or ""),
-                "asked_at": asked_at if isinstance(asked_at, (int, float)) else 0,
+                "asked_at": asked_at if isinstance(asked_at, (int, float)) and math.isfinite(asked_at) else 0,
                 "text": raw["text"], "multi": raw.get("multi") is True,
                 "options": [_option(o) for o in raw["options"]]}
     except (ValueError, KeyError, TypeError, RecursionError):

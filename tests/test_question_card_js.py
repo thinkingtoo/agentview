@@ -96,6 +96,10 @@ class TheStrip(unittest.TestCase):
         out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
         self.assertEqual(json.loads(out.stdout), [[], ["q8"]])
 
+    def test_the_answered_card_is_dropped_by_its_key_not_its_object(self):
+        click = re.search(r"QUESTIONS = QUESTIONS\.filter\((.*?)\);", HTML).group(1)
+        self.assertIn("askKey", click)
+
 
 if __name__ == "__main__":
     unittest.main()

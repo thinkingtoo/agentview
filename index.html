@@ -1641,7 +1641,7 @@ document.getElementById("asks").addEventListener("click", async ev => {
     // 409: answered already, from another tab. Either way the card is done.
     if (!r.ok && r.status !== 409) throw new Error(r.statusText);
     card.remove();
-    QUESTIONS = QUESTIONS.filter(x => x !== q);
+    QUESTIONS = QUESTIONS.filter(x => askKey(x) !== askKey(q));
     load();
   } catch (e) {
     buttons.forEach(el => { el.disabled = false; });
