@@ -9,6 +9,7 @@ import json
 import os
 import sys
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -216,13 +217,32 @@ class AgainstWhatBossAskNeverWrites(Cards):
         self.assertEqual(done, [500])
         self.assertFalse((self.root / "maple" / "q7.answer.json").exists())
 
+    def test_a_fifo_named_lock_with_a_reader_is_refused_at_once(self):
+        self.ask()
+        fifo = self.root / "maple" / ".lock"
+        os.mkfifo(fifo)
+        reader = os.open(fifo, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        done = []
+        thread = threading.Thread(target=lambda: done.append(self._code()), daemon=True)
+        thread.start()
+        thread.join(5)
+        self.assertEqual(done, [500])
+
+    def _code(self):
+        try:
+            questions.answer("maple", "q7", choices=["Yes"])
+            return 200
+        except questions.Refused as err:
+            return err.code
+
     def test_a_question_file_that_stalls_does_not_hold_the_poll(self):
         self.ask()
-        with mock.patch("lines._plain_bytes", lambda path, limit: __import__("time").sleep(30)), \
+        with mock.patch("lines._plain_bytes", lambda path, limit: time.sleep(30)), \
                 mock.patch("lines.READ_BUDGET", 0.2):
-            started = __import__("time").monotonic()
+            started = time.monotonic()
             self.assertEqual(questions.waiting(self.root), [])
-            self.assertLess(__import__("time").monotonic() - started, 5)
+            self.assertLess(time.monotonic() - started, 5)
 
     def test_an_asked_at_too_large_for_a_float_is_no_card_and_the_roster_stands(self):
         self.ask("q8", asked_at=1.0)

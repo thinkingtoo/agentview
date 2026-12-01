@@ -56,9 +56,13 @@ def _option(raw):
             "recommended": raw.get("recommended") is True}
 
 
-def _read(path):
-    """The question in this file, or None when it holds none."""
-    data = lines.read_bounded(str(path), MAX_BYTES + 1)
+def _read(path, bounded=False):
+    """The question in this file, or None when it holds none.
+
+    `bounded`: give up after a deadline, for the read made on every poll. A click, which holds only
+    its own lock, reads without waiting on the file."""
+    read = lines.read_bounded if bounded else lines.read_plain
+    data = read(str(path), MAX_BYTES + 1)
     if data is None or len(data) > MAX_BYTES:
         return None
     try:
@@ -89,7 +93,7 @@ def waiting(root=None):
         return []
     for path in paths:
         if _plain(path.parent.name, path.stem) and not os.path.lexists(_answer_path(path)):
-            question = _read(path)
+            question = _read(path, bounded=True)
             if question:
                 found.append(question)
     found.sort(key=lambda q: (q["asked_at"], q["track"], q["id"]))
