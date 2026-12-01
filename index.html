@@ -535,7 +535,7 @@ let DESK_RUNG = "";         // what the desk's daily ring said, shown under the 
 let DESK_FAILED = false;    // the server could not keep the day the desk rang: no more rings this page
 let DESK_RINGING = false;   // a ring is sounding and not yet reported to the server
 let KEPT = [];              // the roster's `kept`: Pastes of sessions no longer on the machine
-let APPLIED_EPOCH;
+let APPLIED_EPOCH = null;  // the server instance that numbered it; a new instance restarts the count
 let APPLIED_SEQ = 0;        // the newest roster snapshot drawn (the server numbers them under its poll lock)
 let ANSWERED = new Set();   // cards clicked, until the roster stops listing them
 let QUESTIONS = [];         // the roster's `questions`: asked with `boss-ask`, not answered yet

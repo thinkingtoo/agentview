@@ -9,6 +9,7 @@ afterwards; nothing is patched but the config path (and the live budget, to
 make a stall short).
 """
 import importlib
+import subprocess
 import os
 import shutil
 import sys
@@ -229,12 +230,13 @@ class Sequence(unittest.TestCase):
         self.assertTrue(a["epoch"])
         self.assertEqual(a["epoch"], b["epoch"])
 
-    def test_a_restart_is_a_new_epoch_whatever_the_clock_did(self):
-        # A restart after the clock went backward starts a lower count; the page tells it apart by epoch.
-        first = poll.EPOCH
-        importlib.reload(poll)
-        self.addCleanup(importlib.reload, poll)
-        self.assertNotEqual(poll.EPOCH, first)
+    def test_a_restart_is_a_new_epoch_and_starts_its_count_again(self):
+        # Two fresh server processes: different epochs, each counting from 1, whatever the clock did.
+        code = ("import poll; print(poll.EPOCH, next(poll._seq))")
+        outs = [subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                               cwd=Path(poll.__file__).parent, timeout=60).stdout.split() for _ in range(2)]
+        self.assertNotEqual(outs[0][0], outs[1][0])
+        self.assertEqual([outs[0][1], outs[1][1]], ["1", "1"])
 
 
 if __name__ == "__main__":

@@ -21,9 +21,9 @@ import providers as provider_registry
 
 
 # The order of snapshots. Taken under the poll lock, so the round that gets the lock later is the
-# newer one whatever order the requests reached the server in. It starts at the clock, in
-# 1 and belongs to this server instance, named by `EPOCH`: a restart is a new instance, so the clock
-# (which may have gone backward) takes no part in the order.
+# newer one whatever order the requests reached the server in. The count starts at 1 and belongs to
+# this server instance, named by `EPOCH`: a restart is a new instance, so the clock (which may have
+# gone backward) takes no part in the order. A page orders by `seq` only within one epoch.
 EPOCH = uuid.uuid4().hex
 _seq = itertools.count(1)
 
