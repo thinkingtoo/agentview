@@ -53,6 +53,7 @@ class Case(unittest.TestCase):
                             ("marks.store", lambda: self.tmp / "marks.json"),
                             ("lines.store", lambda: self.state / "agentview" / "lines"),
                             ("log.LOG", self.tmp / "events.jsonl"),
+                            ("questions.store", lambda: self.tmp / "questions"),
                             ("server.restorable", lambda live: None),
                             ("server.closed_now", lambda live: []),
                             ("server.coverage", lambda live: None),

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import fleet
 import lines
 import marks
+import questions
 from test_providers import Fake, minimal
 
 
@@ -41,6 +42,9 @@ class Base(unittest.TestCase):
         # ones about CI put their own answer here.
         self.addCleanup(setattr, fleet, "CI_STATE", fleet.CI_STATE)
         fleet.CI_STATE = lambda repo, branch: {"status": "unknown"}
+        # Nor the questions waiting on this machine.
+        self.addCleanup(setattr, questions, "store", questions.store)
+        questions.store = lambda: tmp / "questions"
         # Nor the live tmux server: a tile asks it which panes are concierges.
         self.addCleanup(setattr, fleet, "_pane_roles", fleet._pane_roles)
         fleet._pane_roles = lambda now=None: frozenset()

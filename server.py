@@ -27,6 +27,7 @@ import log
 import marks
 import notes
 import paste
+import questions
 import poll
 import projects
 import remotectl
@@ -438,7 +439,9 @@ class Handler(BaseHTTPRequestHandler):
 
     ROUTES = ("jump", "seen", "name", "line", "assign", "pin", "fold", "merge", "chime", "restore",
               "snapshot", "revive", "dismiss", "reopen", "ticket", "context", "notes", "keep",
-              "paste_copied", "paste_done", "desk_page", "desk_rung", "desk_tick", "desk_discard", "remote", "run")
+              "paste_copied", "paste_done", "desk_page", "desk_rung", "desk_tick", "desk_discard", "remote", "run", "answer_question")
+
+    PRIVATE = ("answer_question",)
 
     def _desk_post(self):
         """A POST the desk relay answers (the phone's press): the Host and Origin are judged here, the way
@@ -474,8 +477,10 @@ class Handler(BaseHTTPRequestHandler):
                 # Every action is written down. A tab that ends up called
                 # something surprising can then be traced back to the click
                 # that did it, which is exactly the trail that was missing.
-                log.event("action", what=name, asked=body)
-                with log.timed(f"action.{name}", 2.0, asked=body):
+                # An answer's words stay in its answer file, not in a log that is kept and read.
+                shown = {k: body.get(k) for k in ("track", "id")} if name in self.PRIVATE else body
+                log.event("action", what=name, asked=shown)
+                with log.timed(f"action.{name}", 2.0, asked=shown):
                     return getattr(self, f"_{name}")(body)
         return self.send_error(404)
 
@@ -676,6 +681,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(500, str(why))
         if not changed:
             return self.send_error(404, "no such Paste")
+        self._send(json.dumps({"ok": True}), "application/json")
+
+    def _answer_question(self, body):
+        """A click on a question's card: write the answer where the asker waits for it."""
+        try:
+            questions.answer(body.get("track"), body.get("id"), body.get("choices"),
+                             body.get("text", ""), body.get("no_answer", False))
+        except questions.Refused as why:
+            return self.send_error(why.code, str(why))
         self._send(json.dumps({"ok": True}), "application/json")
 
     def _desk_page(self, body):

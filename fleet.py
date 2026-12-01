@@ -29,6 +29,7 @@ import marks
 import objectives
 import pace
 import paste
+import questions
 import projects
 import providers
 import runs
@@ -797,6 +798,10 @@ def roster(providers=None, *, rows=None, answered=None, now=None,
         rows, answered, _ = live(providers, now=now, marks_path=marks_path)
     everyone = members(rows=rows)
     kept, pastes = place_pastes(everyone, paste.waiting(paste_root))
+    asked = questions.waiting()
+    askers = {q["sid"] for q in asked}
+    for s in everyone:
+        s["rings"] = s.get("rings") or s["id"] in askers
     columns = columns_of(everyone)
     for s in everyone:
         s.pop("paths", None)
@@ -805,7 +810,9 @@ def roster(providers=None, *, rows=None, answered=None, now=None,
             "flags": flags_of(everyone),
             # The header's count, and the Pastes of sessions that are no longer
             # on the machine: they stay until ticked done (`paste.py`).
-            "pastes": pastes, "kept": kept}
+            "pastes": pastes, "kept": kept,
+            # The open questions of `boss-ask`: a card each, answered on the page.
+            "questions": [{k: v for k, v in q.items() if k != "sid"} for q in asked]}
 
 
 def place_pastes(everyone, found):
@@ -837,8 +844,8 @@ def place_pastes(everyone, found):
 
 def flags_of(everyone):
     """What the chime and the server read of each session: who it is, the
-    flag the transcript gave it (`waiting` for a row that asks and whose
-    provider cannot say it), and whether it wrote down what blocks it."""
+    flag the transcript gave it (`waiting` for a row that rings: it asks and its
+    provider cannot say it, or it has an open question), and whether it wrote down what blocks it."""
     return [{"key": s["key"], "id": s["id"], "name": s["name"],
              "flag": "waiting" if s.get("rings") else s["flag"], "blocked": s["blocked"]}
             for s in everyone]
