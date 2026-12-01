@@ -123,6 +123,11 @@ class TheOrderOfRounds(unittest.TestCase):
         # The clock went backward and the server restarted: its count is below the one the tab drew.
         self.assertFalse(node("staleRound(3, 9000, 'b', 'a')"))
 
+    def test_a_delayed_reply_of_a_past_epoch_is_stale_whatever_its_seq(self):
+        # B5, then a late A101, then B4: A is already behind us.
+        self.assertTrue(node("staleRound(101, 5, 'a', 'b', ['a'])"))
+        self.assertFalse(node("staleRound(3, 9000, 'c', 'b', ['a'])"))
+
     def test_the_same_epoch_still_orders_by_seq(self):
         self.assertTrue(node("staleRound(5, 6, 'a', 'a')"))
         self.assertFalse(node("staleRound(6, 6, 'a', 'a')"))

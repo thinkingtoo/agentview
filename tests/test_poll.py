@@ -230,13 +230,14 @@ class Sequence(unittest.TestCase):
         self.assertTrue(a["epoch"])
         self.assertEqual(a["epoch"], b["epoch"])
 
-    def test_a_restart_is_a_new_epoch_and_starts_its_count_again(self):
-        # Two fresh server processes: different epochs, each counting from 1, whatever the clock did.
-        code = ("import poll; print(poll.EPOCH, next(poll._seq))")
+    def test_the_count_starts_at_the_clock_so_an_older_page_keeps_ordering_after_a_restart(self):
+        self.assertGreater(self.one()["seq"], int((time.time() - 3600) * 1000))
+
+    def test_a_restart_is_a_new_epoch(self):
+        code = "import poll; print(poll.EPOCH)"
         outs = [subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
-                               cwd=Path(poll.__file__).parent, timeout=60).stdout.split() for _ in range(2)]
-        self.assertNotEqual(outs[0][0], outs[1][0])
-        self.assertEqual([outs[0][1], outs[1][1]], ["1", "1"])
+                               cwd=Path(poll.__file__).parent, timeout=60).stdout.strip() for _ in range(2)]
+        self.assertNotEqual(outs[0], outs[1])
 
 
 if __name__ == "__main__":

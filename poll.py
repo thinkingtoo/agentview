@@ -21,11 +21,12 @@ import providers as provider_registry
 
 
 # The order of snapshots. Taken under the poll lock, so the round that gets the lock later is the
-# newer one whatever order the requests reached the server in. The count starts at 1 and belongs to
+# newer one whatever order the requests reached the server in. The count starts at the clock in ms (so a tab still running the page from before `EPOCH` existed
+# keeps ordering after a restart) and belongs to
 # this server instance, named by `EPOCH`: a restart is a new instance, so the clock (which may have
 # gone backward) takes no part in the order. A page orders by `seq` only within one epoch.
 EPOCH = uuid.uuid4().hex
-_seq = itertools.count(1)
+_seq = itertools.count(int(time.time() * 1000))
 
 
 def round(providers=None, now=None, marks_path=None, lines_root=None):
