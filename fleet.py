@@ -29,6 +29,7 @@ import marks
 import objectives
 import pace
 import paste
+import questions
 import projects
 import providers
 import runs
@@ -797,6 +798,10 @@ def roster(providers=None, *, rows=None, answered=None, now=None,
         rows, answered, _ = live(providers, now=now, marks_path=marks_path)
     everyone = members(rows=rows)
     kept, pastes = place_pastes(everyone, paste.waiting(paste_root))
+    asked = questions.waiting()
+    askers = {q["sid"] for q in asked}
+    for s in everyone:
+        s["rings"] = s.get("rings") or s["id"] in askers
     columns = columns_of(everyone)
     for s in everyone:
         s.pop("paths", None)
@@ -805,7 +810,9 @@ def roster(providers=None, *, rows=None, answered=None, now=None,
             "flags": flags_of(everyone),
             # The header's count, and the Pastes of sessions that are no longer
             # on the machine: they stay until ticked done (`paste.py`).
-            "pastes": pastes, "kept": kept}
+            "pastes": pastes, "kept": kept,
+            # The open questions of `boss-ask`: a card each, answered on the page.
+            "questions": [{k: v for k, v in q.items() if k != "sid"} for q in asked]}
 
 
 def place_pastes(everyone, found):

@@ -57,6 +57,7 @@ def main():
     fake = Reloaded(root / "sessions.json")
     for target, new in (("fleet.CONFIG", cfg), ("fleet._providers", lambda: [fake]),
                         ("marks.store", lambda: root / "marks.json"), ("lines.store", lambda: root / "lines"),
+                        ("questions.store", lambda: root / "questions"),
                         ("log.LOG", root / "events.jsonl"), ("server.restorable", lambda live: None),
                         ("server.closed_now", lambda live: []), ("server.coverage", lambda live: None),
                         ("providers.broken", lambda: {})):

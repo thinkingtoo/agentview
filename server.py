@@ -27,6 +27,7 @@ import log
 import marks
 import notes
 import paste
+import questions
 import poll
 import projects
 import remotectl
@@ -438,7 +439,7 @@ class Handler(BaseHTTPRequestHandler):
 
     ROUTES = ("jump", "seen", "name", "line", "assign", "pin", "fold", "merge", "chime", "restore",
               "snapshot", "revive", "dismiss", "reopen", "ticket", "context", "notes", "keep",
-              "paste_copied", "paste_done", "desk_page", "desk_rung", "desk_tick", "desk_discard", "remote", "run")
+              "paste_copied", "paste_done", "desk_page", "desk_rung", "desk_tick", "desk_discard", "remote", "run", "answer_question")
 
     def _desk_post(self):
         """A POST the desk relay answers (the phone's press): the Host and Origin are judged here, the way
@@ -676,6 +677,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(500, str(why))
         if not changed:
             return self.send_error(404, "no such Paste")
+        self._send(json.dumps({"ok": True}), "application/json")
+
+    def _answer_question(self, body):
+        """A click on a question's card: write the answer where the asker waits for it."""
+        try:
+            questions.answer(body.get("track"), body.get("id"), body.get("choices"),
+                             body.get("text", ""), body.get("no_answer", False))
+        except questions.Refused as why:
+            return self.send_error(why.code, str(why))
         self._send(json.dumps({"ok": True}), "application/json")
 
     def _desk_page(self, body):

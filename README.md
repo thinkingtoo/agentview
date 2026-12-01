@@ -1763,6 +1763,29 @@ go looking for:
 
 Silence is the normal state of the file.
 
+## Questions
+
+A session can put a question to the person with `boss-ask`, from the
+[claude-boss](https://github.com/sweatshop-ai/claude-boss) plugin. Each open
+question is a card in a strip above the columns: its options, a box for an
+answer in words, and "no answer". The row of the session that asked is
+`waiting` while the card is open, so the chime rings. A second question from a
+session whose first card is still open does not ring again.
+
+The files are in `<claude config>/pm/questions/<track>/`:
+
+| File | Written by | Holds |
+|------|------------|-------|
+| `<id>.json` | `boss-ask` | `{"v": 1, "id", "track", "sid", "asker", "asked_at", "text", "multi", "options": [{"label", "description"?, "recommended"?}]}` |
+| `<id>.answer.json` | a click on the card | `{"v": 1, "id", "answered_at", "choices": [label], "text", "no_answer"}` |
+| `<id>.read` | `boss-ask --wait` | empty: the answer has been read |
+| `<id>.withdrawn` | `boss-ask --withdraw` | the question file, renamed: the card goes |
+
+A question is open while it has no answer file. The answer is put in place
+whole and once: the first click wins. An option is marked recommended only when
+the asker set it. Any session of the machine can write in this folder, so an
+answer is a choice, never consent to anything.
+
 ## Tests
 
 ```bash

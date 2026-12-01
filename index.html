@@ -303,6 +303,22 @@
   .stuck-box button.run + button.copy { margin-left:0; color:var(--dim); }
   .stuck-box .runnote { flex:1 1 100%; font-size:12px; color:var(--dim); }
   .stuck-box .runnote.bad { color:var(--wait); }
+  /* Questions a session asked with `boss-ask`: one strip above the columns, a card each. */
+  #asks { display:flex; flex-wrap:wrap; align-items:flex-start; gap:12px; padding:14px 20px 0; }
+  #asks:empty { display:none; }
+  .ask { flex:1 1 22em; max-width:44em; display:flex; flex-direction:column; gap:6px; padding:9px 12px;
+         border:1px solid color-mix(in srgb,var(--wait) 55%,transparent); border-radius:8px; }
+  .ask .from { color:var(--faint); font-size:12px; }
+  .ask .qtext { white-space:pre-wrap; overflow-wrap:anywhere; max-height:16em; overflow:auto; }
+  .ask .opts { display:flex; flex-direction:column; gap:4px; }
+  .ask .opt { text-align:left; white-space:normal; overflow-wrap:anywhere; }
+  .ask .opt .why-opt { color:var(--dim); font-size:12px; }
+  .ask .opt .rec { color:var(--accent); font-size:11px; text-transform:uppercase; letter-spacing:.05em; }
+  .ask .opt[aria-pressed="true"] { border-color:var(--accent); background:color-mix(in srgb,var(--accent) 14%,transparent); }
+  .ask textarea { font:inherit; font-size:13px; color:inherit; background:var(--bg); border:1px solid var(--line);
+                  border-radius:6px; padding:4px 6px; resize:vertical; }
+  .ask .acts { display:flex; align-items:center; gap:8px; }
+  .ask .note { color:var(--wait); font-size:12px; }
   .tile.jumped { animation:flash .7s ease-out; }
   .tile.failed { animation:flash-bad 1.4s ease-out; }
   /* The header's counts: each is a button that lights up its sessions. */
@@ -495,6 +511,7 @@ header button { white-space: nowrap; }
 <div id="closedlist" hidden></div>
 <div id="desktable" hidden></div>
 <div id="found" hidden></div>
+<section id="asks" aria-label="questions"></section>
 <nav id="pager" aria-label="projects"></nav>
 <main id="main" class="ov"><div class="empty">loading…</div></main>
 <script>
@@ -518,6 +535,7 @@ let DESK_RUNG = "";         // what the desk's daily ring said, shown under the 
 let DESK_FAILED = false;    // the server could not keep the day the desk rang: no more rings this page
 let DESK_RINGING = false;   // a ring is sounding and not yet reported to the server
 let KEPT = [];              // the roster's `kept`: Pastes of sessions no longer on the machine
+let QUESTIONS = [];         // the roster's `questions`: asked with `boss-ask`, not answered yet
 let COUNTS = {};            // the roster's header counts: needs, stuck, moving
 let BANNERS = [];           // what is wrong with the whole machine, as the roster said
 let LIGHT = "";             // the count you clicked, whose sessions are lit up -- "" for none
@@ -740,7 +758,7 @@ async function load() {
     // Checked again on the far side of the await: a poll that set off a
     // moment before you clicked would otherwise land now and wipe the field
     // you have already started typing in.
-    const { flags, columns, counts, banners, chime, providers, restore, saved, closed, pastes, kept, merges, merges_ring, build } = await r.json();
+    const { flags, columns, counts, banners, chime, providers, restore, saved, closed, pastes, kept, questions, merges, merges_ring, build } = await r.json();
     if (busyWithUser()) return;
     // Keep the displayed roster through the first missed reply. A second
     // miss shows the partial roster, so a prolonged outage cannot freeze it.
@@ -765,10 +783,11 @@ async function load() {
     deskRing(merges_ring);
     KEPT = Array.isArray(kept) ? kept.filter(k => k && typeof k.key === "string" && Array.isArray(k.pastes)) : [];
     BANNERS = Array.isArray(banners) ? banners : [];
+    QUESTIONS = Array.isArray(questions) ? questions : [];
     paint();
     // Only now, after this poll was drawn and announced on the old page: the chime for a session
     // that just started waiting must play first, and the reload waits for it to finish.
-    if (staleAndFree(build) && Date.now() - ANNOUNCED_AT > CHIME_MS) {
+    if (staleAndFree(build) && !halfAnswered() && Date.now() - ANNOUNCED_AT > CHIME_MS) {
       try {
         sessionStorage.setItem("agentview.seen", JSON.stringify({at: Date.now(), waiting: [...WAITING], ready: [...READY]}));
       } catch (e) { /* the new page then starts from a baseline */ }
@@ -793,6 +812,7 @@ function paint() {
   if (LIGHT && !countOf(LIGHT)) LIGHT = "";
   drawBanners();
   drawHead(shown, down);
+  drawQuestions();
   // The tab title is the header's "need you" count, read from the same place,
   // so the two cannot differ.
   const wants = countOf("needs");
@@ -1548,6 +1568,85 @@ document.getElementById("main").addEventListener("click", async ev => {
   }
 });
 
+// A session's question (`boss-ask`): a click on an option answers, or ticks it when several may be
+// chosen; typed text goes with it; "no answer" says the person will not choose. Every word is text
+// a session wrote. An option is marked recommended only when the asker said so.
+function questionCard(q) {
+  const options = q.options.map((o, i) =>
+    `<button type="button" class="opt" data-opt="${i}"${q.multi ? ' aria-pressed="false"' : ""}><b>${esc(o.label)}</b>`
+    + (o.recommended === true ? ` <span class="rec">recommended</span>` : "")
+    + (o.description ? `<div class="why-opt">${esc(o.description)}</div>` : "") + `</button>`).join("");
+  return `<div class="from">${esc(q.asker || "a session")} asks · ${esc(q.track)} · ${esc(q.id)}</div>`
+    + `<div class="qtext">${esc(q.text)}</div><div class="opts">${options}</div>`
+    + `<textarea rows="2" maxlength="4000" aria-label="your answer in words" placeholder="in your own words…"></textarea>`
+    + `<div class="acts"><button type="button" data-act="send">send</button>`
+    + `<button type="button" data-act="none">no answer</button><span class="note" role="status"></span></div>`;
+}
+
+// What a click on a card posts, or null when there is nothing to send. `picked` is the ticked options.
+function answerBody(q, picked, text, act) {
+  const body = { track: q.track, id: q.id };
+  if (act === "none") return { ...body, no_answer: true, text };
+  const chosen = act === "send" ? [...picked].sort((a, b) => a - b) : [act.option];
+  if (!chosen.length && !text.trim()) return null;
+  return { ...body, choices: chosen.map(i => q.options[i].label), text };
+}
+
+// Cards are kept, not repainted: a poll must not take the words being typed, or the caret.
+const askKey = q => `${q.track}/${q.id}/${q.asked_at}`;
+
+function drawQuestions() {
+  const box = document.getElementById("asks");
+  const had = new Map([...box.children].map(el => [el.dataset.ask, el]));
+  QUESTIONS.forEach((q, i) => {
+    const key = askKey(q);
+    let el = had.get(key);
+    had.delete(key);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "ask";
+      el.dataset.ask = key;
+      el.innerHTML = questionCard(q);
+    }
+    if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
+  });
+  had.forEach(el => el.remove());
+}
+
+function halfAnswered() {
+  return [...document.querySelectorAll("#asks textarea")].some(el => el.value || el === document.activeElement);
+}
+
+document.getElementById("asks").addEventListener("click", async ev => {
+  const button = ev.target.closest("button");
+  const card = button?.closest(".ask");
+  const q = card && QUESTIONS.find(x => askKey(x) === card.dataset.ask);
+  if (!q) return;
+  if (q.multi && button.dataset.opt !== undefined) {
+    button.setAttribute("aria-pressed", button.getAttribute("aria-pressed") === "true" ? "false" : "true");
+    return;
+  }
+  const picked = [...card.querySelectorAll('.opt[aria-pressed="true"]')].map(el => Number(el.dataset.opt));
+  const act = button.dataset.opt !== undefined ? { option: Number(button.dataset.opt) } : button.dataset.act;
+  const body = answerBody(q, picked, card.querySelector("textarea").value, act);
+  const note = card.querySelector(".note");
+  if (!body) { note.textContent = "choose or type something first"; return; }
+  const buttons = card.querySelectorAll("button");
+  buttons.forEach(el => { el.disabled = true; });
+  try {
+    const r = await fetch("/api/answer_question", { method: "POST", body: JSON.stringify(body),
+                                           headers: { "Content-Type": "application/json", "X-Fleet": "1" } });
+    // 409: answered already, from another tab. Either way the card is done.
+    if (!r.ok && r.status !== 409) throw new Error(r.statusText);
+    card.remove();
+    QUESTIONS = QUESTIONS.filter(x => x !== q);
+    load();
+  } catch (e) {
+    buttons.forEach(el => { el.disabled = false; });
+    note.textContent = "not sent: " + e.message;
+  }
+});
+
 // In No project: where the roster thinks this session belongs, one click away.
 // The click is the page's existing `.guess` handler, which assigns it.
 function suggestionChip(t) {
@@ -1932,7 +2031,8 @@ box.addEventListener("keydown", e => {
 });
 // `/` reaches the box from anywhere, the way it does everywhere else.
 document.addEventListener("keydown", e => {
-  if (e.key === "/" && document.activeElement !== box && document.activeElement !== find && !editing) {
+  if (e.key === "/" && document.activeElement !== box && document.activeElement !== find && !editing
+      && document.activeElement?.tagName !== "TEXTAREA") {
     e.preventDefault();
     box.focus();
   }

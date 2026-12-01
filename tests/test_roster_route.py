@@ -56,7 +56,7 @@ class Poll(unittest.TestCase):
         self.assertEqual([f["key"] for f in got["flags"]], ["fake:a"])
         self.assertEqual([t["key"] for c in got["columns"] for t in c["sessions"]], ["fake:a"])
         self.assertEqual(sorted(got), ["banners", "build", "chime", "closed", "columns", "counts",
-                                       "flags", "kept", "merges", "merges_ring", "pastes", "providers", "restore", "saved"])
+                                       "flags", "kept", "merges", "merges_ring", "pastes", "providers", "questions", "restore", "saved"])
         self.assertNotIn("blocks", got)
         self.assertEqual(sorted(got["counts"]), ["moving", "needs", "otherStuck"])
         self.assertIsInstance(got["banners"], list)
