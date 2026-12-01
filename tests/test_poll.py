@@ -115,7 +115,7 @@ class Answering(Base):
 
     def test_the_result_is_what_the_page_reads(self):
         got = self.round(Fake([minimal()]))
-        self.assertEqual(set(got), {"columns", "counts", "banners", "flags", "pastes", "kept", "providers"})
+        self.assertEqual(set(got), {"columns", "counts", "banners", "flags", "pastes", "kept", "providers", "questions", "seq"})
         self.assertEqual(got["columns"][0]["sessions"][0]["key"], "fake:s1")
 
 
@@ -193,6 +193,38 @@ class Banners(Base):
                 raise RuntimeError("down")
         got = self.round(Gone([minimal()]), Fake([minimal()]))
         self.assertEqual(got["banners"], [])
+
+
+class Sequence(unittest.TestCase):
+    """headless-workers 27: the order of snapshots comes from the server, assigned under the poll lock."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def one(self):
+        return poll.round(providers=[Fake()], now=NOW, marks_path=Path(self.tmp) / "marks.json",
+                          lines_root=Path(self.tmp) / "lines")
+
+    def test_each_round_carries_a_higher_seq_than_the_one_before(self):
+        a, b, c = self.one(), self.one(), self.one()
+        self.assertLess(a["seq"], b["seq"])
+        self.assertLess(b["seq"], c["seq"])
+
+    def test_a_round_that_waits_for_the_lock_gets_the_later_seq(self):
+        # The round that reaches the lock second is the newer snapshot, whatever started first.
+        got = []
+        with fleet.POLL:
+            t = threading.Thread(target=lambda: got.append(self.one()["seq"]))
+            t.start()
+            time.sleep(0.2)
+        t.join(10)
+        after = self.one()["seq"]
+        self.assertEqual(len(got), 1)
+        self.assertLess(got[0], after)
+
+    def test_the_numbers_start_at_the_clock_so_a_restart_does_not_start_them_over(self):
+        self.assertGreater(self.one()["seq"], int((time.time() - 3600) * 1000))
 
 
 if __name__ == "__main__":

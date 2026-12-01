@@ -56,6 +56,55 @@ class Cards(Case):
 
 
 class OnThePage(Cards):
+    def test_a_stalled_read_keeps_the_open_card_it_had(self):
+        # headless-workers 27: a read that gives up (None) is not an answered or withdrawn question.
+        self.ask("q7")
+        self.assertEqual([q["id"] for q in self.roster()["questions"]], ["q7"])
+        with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
+            self.assertEqual([q["id"] for q in self.roster()["questions"]], ["q7"])
+        self.assertEqual([q["id"] for q in self.roster()["questions"]], ["q7"])
+
+    def test_a_stalled_read_of_a_withdrawn_question_still_drops_the_card(self):
+        self.ask("q7")
+        self.roster()
+        (self.root / "maple" / "q7.json").unlink()
+        with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
+            self.assertEqual(self.roster()["questions"], [])
+
+    def test_a_stalled_read_of_an_answered_question_drops_the_card(self):
+        self.ask("q7")
+        self.roster()
+        self.assertEqual(self.answer(choices=["Yes"]), 200)
+        with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
+            self.assertEqual(self.roster()["questions"], [])
+
+    def test_a_stalled_read_of_a_question_never_seen_shows_no_card(self):
+        self.ask("q7")
+        with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
+            self.assertEqual(self.roster()["questions"], [])
+
+    def test_a_stalled_read_of_something_that_is_no_file_drops_the_card(self):
+        self.ask("q7")
+        self.roster()
+        path = self.root / "maple" / "q7.json"
+        path.unlink()
+        path.mkdir()
+        with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
+            self.assertEqual(self.roster()["questions"], [])
+
+    def test_a_poll_of_another_root_does_not_drop_this_roots_held_card(self):
+        self.ask("q7")
+        self.roster()
+        questions.waiting(self.tmp / "elsewhere")
+        with mock.patch.object(questions.lines, "read_bounded", lambda path, limit: None):
+            self.assertEqual([q["id"] for q in self.roster()["questions"]], ["q7"])
+
+    def test_a_file_that_now_holds_no_question_drops_the_card(self):
+        self.ask("q7")
+        self.roster()
+        (self.root / "maple" / "q7.json").write_text("not json")
+        self.assertEqual(self.roster()["questions"], [])
+
     def test_an_open_question_is_in_the_roster_oldest_first(self):
         self.ask("q8", asked_at=2.0)
         self.ask("q7", asked_at=1.0)

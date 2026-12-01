@@ -14,7 +14,7 @@ def lifted():
     esc = re.search(r"^const esc = .*\n", HTML, re.M).group(0)
     ask_key = re.search(r"^const askKey = .*\n", HTML, re.M).group(0)
     return esc + ask_key + "".join(re.search(rf"^function {n}\(.*?^}}\n", HTML, re.S | re.M).group(0)
-                         for n in ("questionCard", "answerBody", "liveQuestions"))
+                         for n in ("questionCard", "answerBody", "liveQuestions", "staleRound"))
 
 
 def node(expression):
@@ -112,6 +112,20 @@ class TheStrip(unittest.TestCase):
     def test_the_answered_card_is_dropped_by_its_key_not_its_object(self):
         click = re.search(r"QUESTIONS = QUESTIONS\.filter\((.*?)\);", HTML).group(1)
         self.assertIn("askKey", click)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TheOrderOfRounds(unittest.TestCase):
+    def test_an_older_snapshot_than_the_one_drawn_is_stale(self):
+        self.assertTrue(node("staleRound(5, 6)"))
+
+    def test_the_same_or_a_newer_one_is_not(self):
+        self.assertFalse(node("staleRound(6, 6)"))
+        self.assertFalse(node("staleRound(7, 6)"))
+
+    def test_a_reply_with_no_seq_is_never_stale(self):
+        self.assertFalse(node("staleRound(undefined, 6)"))
+        self.assertFalse(node("staleRound(null, 6)"))
 
 
 if __name__ == "__main__":

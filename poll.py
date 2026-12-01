@@ -8,6 +8,9 @@ the round goes on without it: nothing of that provider is forgotten, and
 session lines, whose files carry no provider, are forgotten only on a round
 every provider answered (ADR-0001).
 """
+import itertools
+import time
+
 import fleet
 import lines
 import log
@@ -16,18 +19,26 @@ import paste
 import providers as provider_registry
 
 
+# The order of snapshots. Taken under the poll lock, so the round that gets the lock later is the
+# newer one whatever order the requests reached the server in. It starts at the clock, in
+# milliseconds (a number a page can hold), so a restart does not start the numbers over.
+_seq = itertools.count(int(time.time() * 1000))
+
+
 def round(providers=None, now=None, marks_path=None, lines_root=None):
     """One round. Every argument has a production default: the registered
     providers, the clock, and the stores' own places. A test passes fakes
     and a temporary directory and patches nothing.
 
     Returns the roster (`columns`, `counts`, `banners`, `flags`, `pastes`,
-    `kept`) with `providers`: `{name: {"ok": True}}` for each that answered,
+    `kept`, `questions`) with `seq`, the order of this snapshot among the server's, and
+    `providers`: `{name: {"ok": True}}` for each that answered,
     `{"ok": False, "error": why}` for each that did not, this round or at
     start-up (`providers.broken`).
     """
     paste_root = paste.store(lines_root)
     with fleet.POLL:
+        seq = next(_seq)
         # A poll is due every 3 seconds. The 9-second round that made clicking
         # feel broken would have written a line every time.
         with log.timed("roster", 1.5):
@@ -55,4 +66,4 @@ def round(providers=None, now=None, marks_path=None, lines_root=None):
         paste.sweep(paste_root)
     status = {name: {"ok": True} for name in answered}
     status.update({name: {"ok": False, "error": why} for name, why in failed.items()})
-    return {**data, "providers": status}
+    return {**data, "providers": status, "seq": seq}

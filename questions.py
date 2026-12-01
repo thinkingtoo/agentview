@@ -62,7 +62,10 @@ def _read(path, bounded=False):
     `bounded`: give up after a deadline, for the read made on every poll. A click, which holds only
     its own lock, reads without waiting on the file."""
     read = lines.read_bounded if bounded else lines.read_plain
-    data = read(str(path), MAX_BYTES + 1)
+    return _parse(path, read(str(path), MAX_BYTES + 1))
+
+
+def _parse(path, data):
     if data is None or len(data) > MAX_BYTES:
         return None
     try:
@@ -83,19 +86,33 @@ def _answer_path(path):
     return path.with_name(path.stem + ".answer.json")
 
 
+# The open cards the last poll drew, by path. A read that gives up is not a question answered or
+# withdrawn: the card it had stays, so a half-typed answer is not lost (headless-workers 27).
+_held = {}
+
+
 def waiting(root=None):
     """Every open question, oldest first."""
     root = root or store()
-    found = []
+    found, now_held = [], {}
     try:
         paths = list(root.glob("*/*.json"))
     except OSError:
         return []
     for path in paths:
         if _plain(path.parent.name, path.stem) and not os.path.lexists(_answer_path(path)):
-            question = _read(path, bounded=True)
+            data = lines.read_bounded(str(path), MAX_BYTES + 1)
+            # None: the read gave up (or the file is no plain file). The file is still here and
+            # not answered, so the card it had stays.
+            # (a directory or a pipe in its place gave up too, but holds no question: no card)
+            stalled = data is None and path.is_file()
+            question = _held.get(path) if stalled else _parse(path, data)
             if question:
                 found.append(question)
+                now_held[path] = question
+    for path in [p for p in _held if root in p.parents]:     # another root's cards are not this poll's to drop
+        del _held[path]
+    _held.update(now_held)
     found.sort(key=lambda q: (q["asked_at"], q["track"], q["id"]))
     return found
 
