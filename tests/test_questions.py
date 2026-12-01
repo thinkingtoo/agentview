@@ -80,6 +80,12 @@ class OnThePage(Cards):
         self.assertEqual(self.answer(choices=["Yes"]), 200)
         self.assertEqual(self.flags(), before)
 
+    def test_the_flag_says_when_a_row_is_waiting_only_because_of_its_card(self):
+        self.ask()
+        flags = {f["id"]: f for f in self.roster()["flags"]}
+        self.assertIs(flags["a"]["card"], True)
+        self.assertEqual({i for i, f in flags.items() if f["card"]}, {"a"})
+
     def test_a_card_whose_asker_is_gone_is_still_shown(self):
         self.ask(sid="gone")
         self.assertEqual(len(self.roster()["questions"]), 1)

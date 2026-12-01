@@ -670,8 +670,14 @@ function arrived(now, before) {
 // Sound once per poll, for whoever *started* waiting or finishing. Five
 // sessions landing together is one chime, not five -- and a session goes on
 // waiting without ever ringing twice. Returns whether someone started waiting or finishing.
-function announce(flags) {
+function announce(flags, questions) {
   const waiting = new Set(), ready = new Set();
+  // Each open card is its own arrival: a session already waiting that opens a second card adds no
+  // new key of its own, so the card's track and id join the set (headless-workers 15). The handoff
+  // across a self-reload carries them with the rest.
+  for (const q of Array.isArray(questions) ? questions : []) {
+    if (q && typeof q.track === "string" && typeof q.id === "string") waiting.add("card:" + q.track + "/" + q.id);
+  }
   for (const f of flags) {
     // `blocked` rings with `waiting`, exactly as the header counts it: a
     // session that wrote down what it is blocked on is asking, and its turn
@@ -679,6 +685,8 @@ function announce(flags) {
     // a blocker through `team-line --n 1` plays the tick -- the sound that
     // means nothing is wanted from you (2026-09-22: a real blocker went
     // unheard that way).
+    // A row waiting only because its card is open rings through the card's key, not twice.
+    if (f.card && !f.blocked) continue;
     if (f.flag === "waiting" || f.blocked) waiting.add(f.key);
     else if (f.flag === "ready") ready.add(f.key);
   }
@@ -776,7 +784,7 @@ async function load() {
     // Read back on every poll, so editing config.json by hand still works.
     CHIME = chime !== false;
     drawSound();
-    if (announce(flags || [])) ANNOUNCED_AT = Date.now();
+    if (announce(flags || [], questions)) ANNOUNCED_AT = Date.now();
     COLUMNS = columns || [];
     COUNTS = counts || {};
     PASTES = Number.isInteger(pastes) && pastes > 0 ? pastes : 0;

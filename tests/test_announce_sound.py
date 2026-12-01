@@ -137,5 +137,64 @@ class CodexWaitRings(unittest.TestCase):
         self.assertNotIn("ring", proc.stdout)
 
 
+CARDS = """
+let CHIME = true, WAITING = null, READY = null, sounds = [];
+function ring(){ sounds.push("ring"); }
+function tick(){ sounds.push("tick"); }
+%s
+const polls = %s;
+const out = [];
+for (const [flags, questions] of polls) { sounds = []; announce(flags, questions); out.push(sounds.join(",") || "silence"); }
+console.log(out.join("|"));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node to run the page's JS")
+class SecondCardRings(unittest.TestCase):
+    """A card rings once, also when its asker is already waiting (headless-workers 15)."""
+
+    ASKER = [{"key": "a", "flag": "waiting", "blocked": False}]
+    IDLE = [{"key": "a", "flag": "busy", "blocked": False}]
+
+    def run_polls(self, polls):
+        import json
+        proc = subprocess.run(["node", "-e", CARDS % (_announce_js(), json.dumps(polls))],
+                              capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc.stdout.strip().split("|")
+
+    @staticmethod
+    def card(qid, track="maple"):
+        return {"track": track, "id": qid}
+
+    def test_a_second_card_rings_while_the_asker_is_already_waiting(self):
+        q1, q2 = self.card("q1"), self.card("q2")
+        self.assertEqual(self.run_polls([
+            [self.IDLE, []],                 # page opened
+            [self.ASKER, [q1]],              # first card: rings
+            [self.ASKER, [q1]],              # same card: silent
+            [self.ASKER, [q1, q2]],          # second card, asker still waiting: rings
+            [self.ASKER, [q1, q2]],          # silent
+            [self.ASKER, [q2]],              # q1 answered: nothing new
+            [self.ASKER, [q2, self.card("q1", "other")]],   # same id on another track is a new card
+        ]), ["silence", "ring", "silence", "ring", "silence", "silence", "ring"])
+
+    def test_a_card_does_not_ring_again_when_its_asker_joins_the_roster_later(self):
+        q1 = self.card("q1")
+        joined = [{"key": "a", "flag": "waiting", "blocked": False, "card": True}]
+        self.assertEqual(self.run_polls([
+            [[], []],
+            [[], [q1]],          # card first, asker not on the roster yet: rings
+            [joined, [q1]],      # asker appears, waiting only because of the card: silent
+            [joined, []],        # card answered
+        ]), ["silence", "ring", "silence", "silence"])
+
+    def test_cards_already_open_when_the_page_loads_are_silent(self):
+        self.assertEqual(self.run_polls([[self.ASKER, [self.card("q1")]]]), ["silence"])
+
+    def test_a_poll_without_questions_still_works(self):
+        self.assertEqual(self.run_polls([[self.IDLE, None], [self.ASKER, None]]), ["silence", "ring"])
+
+
 if __name__ == "__main__":
     unittest.main()

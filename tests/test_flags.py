@@ -43,7 +43,7 @@ class Flags(Base):
     def test_a_row_is_the_key_the_id_the_name_the_raw_flag_and_whether_it_is_blocked(self):
         (row,) = self.flags(waiting("a", name="Ilse"))
         self.assertEqual(row, {"key": "fake:a", "id": "a", "name": "Ilse",
-                               "flag": "waiting", "blocked": False})
+                               "flag": "waiting", "blocked": False, "card": False})
 
     def test_there_is_one_row_for_every_session_on_the_machine(self):
         # A routine is not a column and a finished session is a pill, not a
