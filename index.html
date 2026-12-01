@@ -535,7 +535,6 @@ let DESK_RUNG = "";         // what the desk's daily ring said, shown under the 
 let DESK_FAILED = false;    // the server could not keep the day the desk rang: no more rings this page
 let DESK_RINGING = false;   // a ring is sounding and not yet reported to the server
 let KEPT = [];              // the roster's `kept`: Pastes of sessions no longer on the machine
-let POLLS = 0, DRAWN = 0;    // polls started, and the newest one drawn
 let ANSWERED = new Set();   // cards clicked, until the roster stops listing them
 let QUESTIONS = [];         // the roster's `questions`: asked with `boss-ask`, not answered yet
 let COUNTS = {};            // the roster's header counts: needs, stuck, moving
@@ -755,7 +754,6 @@ async function load() {
   // field, and re-rendering would rip it out. Whoever asked, the answer is
   // the same: not while a field is open.
   if (busyWithUser()) return;
-  const seq = ++POLLS;
   try {
     const r = await fetch("/api/roster", { cache: "no-store" });
     // Checked again on the far side of the await: a poll that set off a
@@ -763,9 +761,6 @@ async function load() {
     // you have already started typing in.
     const { flags, columns, counts, banners, chime, providers, restore, saved, closed, pastes, kept, questions, merges, merges_ring, build } = await r.json();
     if (busyWithUser()) return;
-    // A poll that set off before a newer one is older than what is drawn: it lands and is dropped.
-    if (seq < DRAWN) return;
-    DRAWN = seq;
     // Keep the displayed roster through the first missed reply. A second
     // miss shows the partial roster, so a prolonged outage cannot freeze it.
     const missed = Object.entries(providers || {}).some(([name, p]) =>
