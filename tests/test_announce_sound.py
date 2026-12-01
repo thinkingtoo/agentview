@@ -179,6 +179,16 @@ class SecondCardRings(unittest.TestCase):
             [self.ASKER, [q2, self.card("q1", "other")]],   # same id on another track is a new card
         ]), ["silence", "ring", "silence", "ring", "silence", "silence", "ring"])
 
+    def test_a_card_does_not_ring_again_when_its_asker_joins_the_roster_later(self):
+        q1 = self.card("q1")
+        joined = [{"key": "a", "flag": "waiting", "blocked": False, "card": True}]
+        self.assertEqual(self.run_polls([
+            [[], []],
+            [[], [q1]],          # card first, asker not on the roster yet: rings
+            [joined, [q1]],      # asker appears, waiting only because of the card: silent
+            [joined, []],        # card answered
+        ]), ["silence", "ring", "silence", "silence"])
+
     def test_cards_already_open_when_the_page_loads_are_silent(self):
         self.assertEqual(self.run_polls([[self.ASKER, [self.card("q1")]]]), ["silence"])
 

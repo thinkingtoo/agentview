@@ -684,6 +684,8 @@ function announce(flags, questions) {
     // a blocker through `team-line --n 1` plays the tick -- the sound that
     // means nothing is wanted from you (2026-09-22: a real blocker went
     // unheard that way).
+    // A row waiting only because its card is open rings through the card's key, not twice.
+    if (f.card && !f.blocked) continue;
     if (f.flag === "waiting" || f.blocked) waiting.add(f.key);
     else if (f.flag === "ready") ready.add(f.key);
   }

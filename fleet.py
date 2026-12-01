@@ -801,6 +801,9 @@ def roster(providers=None, *, rows=None, answered=None, now=None,
     asked = questions.waiting()
     askers = {q["sid"] for q in asked}
     for s in everyone:
+        # `card`: waiting only because a card is open, so the page rings for the card and not
+        # again for the row (headless-workers 15).
+        s["card"] = s["id"] in askers and not (s.get("rings") or s["flag"] == "waiting")
         s["rings"] = s.get("rings") or s["id"] in askers
     columns = columns_of(everyone)
     for s in everyone:
@@ -847,7 +850,8 @@ def flags_of(everyone):
     flag the transcript gave it (`waiting` for a row that rings: it asks and its
     provider cannot say it, or it has an open question), and whether it wrote down what blocks it."""
     return [{"key": s["key"], "id": s["id"], "name": s["name"],
-             "flag": "waiting" if s.get("rings") else s["flag"], "blocked": s["blocked"]}
+             "flag": "waiting" if s.get("rings") else s["flag"], "blocked": s["blocked"],
+             "card": bool(s.get("card"))}
             for s in everyone]
 
 
