@@ -72,5 +72,30 @@ class WhatAClickSends(unittest.TestCase):
                          {**self.BASE, "no_answer": True, "text": "later"})
 
 
+# A stand-in for the strip: enough of a parent to see which cards drawQuestions moves (a moved
+# node loses the caret in a browser).
+STRIP = """
+const moved = [], box = { children: [], insertBefore(el, ref) {
+  moved.push(el.dataset.ask);
+  const at = this.children.indexOf(el); if (at >= 0) this.children.splice(at, 1);
+  this.children.splice(ref ? this.children.indexOf(ref) : this.children.length, 0, el);
+} };
+const card = key => ({ dataset: { ask: key }, remove() { box.children.splice(box.children.indexOf(this), 1); } });
+const document = { getElementById: () => box, createElement: () => ({ ...card(), dataset: {} }) };
+const askKey = q => q.id, questionCard = () => "";
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TheStrip(unittest.TestCase):
+    def test_a_card_that_stays_is_not_moved_when_an_earlier_one_leaves(self):
+        draw = re.search(r"^function drawQuestions\(.*?^}\n", HTML, re.S | re.M).group(0)
+        script = (f"{STRIP}{draw}\nbox.children.push(card('q7'), card('q8'));\n"
+                  "const QUESTIONS = [{id: 'q8'}]; drawQuestions();\n"
+                  "console.log(JSON.stringify([moved, box.children.map(el => el.dataset.ask)]));")
+        out = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True, timeout=30)
+        self.assertEqual(json.loads(out.stdout), [[], ["q8"]])
+
+
 if __name__ == "__main__":
     unittest.main()

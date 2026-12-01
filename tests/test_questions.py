@@ -4,8 +4,11 @@ the card on the page, the row that rings, and the answer a click writes.
 The question files here stand for the ones `boss-ask` writes. Names and texts are
 invented.
 """
+import fcntl
 import json
+import os
 import sys
+import threading
 import unittest
 import urllib.error
 import urllib.request
@@ -149,6 +152,29 @@ class TheClick(Cards):
             got.exception.close()
             self.assertEqual(got.exception.code, 403, headers)
         self.assertEqual(list(self.root.rglob("*.answer.json")), [])
+
+
+class AgainstAWithdrawal(Cards):
+    def test_a_click_waits_for_the_lock_and_finds_the_question_withdrawn(self):
+        self.ask()
+        refused = []
+
+        def click():
+            try:
+                questions.answer("maple", "q7", choices=["Yes"])
+            except questions.Refused as err:
+                refused.append(err.code)
+
+        with open(self.root / "maple" / ".lock", "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            thread = threading.Thread(target=click)
+            thread.start()
+            thread.join(0.5)
+            self.assertTrue(thread.is_alive())
+            os.replace(self.root / "maple" / "q7.json", self.root / "maple" / "q7.withdrawn")
+        thread.join(10)
+        self.assertEqual(refused, [404])
+        self.assertFalse((self.root / "maple" / "q7.answer.json").exists())
 
 
 if __name__ == "__main__":

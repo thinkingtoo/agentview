@@ -1598,10 +1598,12 @@ const askKey = q => `${q.track}/${q.id}/${q.asked_at}`;
 function drawQuestions() {
   const box = document.getElementById("asks");
   const had = new Map([...box.children].map(el => [el.dataset.ask, el]));
+  // The closed ones go first, so a card that stays is never moved past one.
+  const open = new Set(QUESTIONS.map(askKey));
+  had.forEach((el, key) => { if (!open.has(key)) el.remove(); });
   QUESTIONS.forEach((q, i) => {
     const key = askKey(q);
     let el = had.get(key);
-    had.delete(key);
     if (!el) {
       el = document.createElement("div");
       el.className = "ask";
@@ -1610,11 +1612,11 @@ function drawQuestions() {
     }
     if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
   });
-  had.forEach(el => el.remove());
 }
 
 function halfAnswered() {
-  return [...document.querySelectorAll("#asks textarea")].some(el => el.value || el === document.activeElement);
+  return !!document.querySelector('#asks .opt[aria-pressed="true"]')
+    || [...document.querySelectorAll("#asks textarea")].some(el => el.value || el === document.activeElement);
 }
 
 document.getElementById("asks").addEventListener("click", async ev => {

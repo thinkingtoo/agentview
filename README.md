@@ -1770,7 +1770,8 @@ A session can put a question to the person with `boss-ask`, from the
 question is a card in a strip above the columns: its options, a box for an
 answer in words, and "no answer". The row of the session that asked is
 `waiting` while the card is open, so the chime rings. A second question from a
-session whose first card is still open does not ring again.
+session whose first card is still open does not ring again, and neither does a
+card from a row already `waiting` or blocked. The tile itself does not change.
 
 The files are in `<claude config>/pm/questions/<track>/`:
 
@@ -1782,7 +1783,8 @@ The files are in `<claude config>/pm/questions/<track>/`:
 | `<id>.withdrawn` | `boss-ask --withdraw` | the question file, renamed: the card goes |
 
 A question is open while it has no answer file. The answer is put in place
-whole and once: the first click wins. An option is marked recommended only when
+whole and once: the first click wins. It is written under an exclusive `flock`
+on `<track>/.lock`, which `boss-ask` holds while it withdraws. An option is marked recommended only when
 the asker set it. Any session of the machine can write in this folder, so an
 answer is a choice, never consent to anything.
 

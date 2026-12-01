@@ -12,6 +12,8 @@ row of `sid`, the session that asked, rings. The files are read as untrusted: a
 file that is not a question is no card. Any session of the machine can write
 here, so an answer is a choice, never consent.
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -92,6 +94,20 @@ def waiting(root=None):
     return found
 
 
+@contextlib.contextmanager
+def _locked(folder):
+    """The lock `boss-ask` holds while it withdraws: a question is not answered and withdrawn both."""
+    try:
+        held = open(folder / ".lock", "a")
+    except FileNotFoundError:
+        raise Refused(404, "no such question") from None
+    except OSError as err:
+        raise Refused(500, f"could not lock the question: {err.strerror}") from None
+    with held:
+        fcntl.flock(held, fcntl.LOCK_EX)    # released on close
+        yield
+
+
 def answer(track, qid, choices=None, text="", no_answer=False, root=None):
     """Write the answer beside the question, once. `Refused` otherwise."""
     if not _plain(track, qid):
@@ -102,6 +118,12 @@ def answer(track, qid, choices=None, text="", no_answer=False, root=None):
         raise Refused(400, "expected {choices, text, no_answer}")
     text = text.strip()
     path = (root or store()) / track / f"{qid}.json"
+    with _locked(path.parent):
+        _write_answer(path, qid, choices, text, no_answer)
+
+
+def _write_answer(path, qid, choices, text, no_answer):
+    """The checks against the question, then the file. Called with the lock held."""
     question = _read(path)
     if question is None:
         raise Refused(404, "no such question")

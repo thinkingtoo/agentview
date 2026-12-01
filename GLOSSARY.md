@@ -147,8 +147,12 @@ A finished session as one line at the foot of its project's column: name and idl
 _Avoid_: badge, chip
 
 **Flags**:
-The roster's list of every session on the machine, routines and finished sessions included, one row each: `{key, id, name, flag, blocked}`. `flag` is the raw one the transcript gave (`waiting`, `ready`, `tool`, `stuck` or none), except that a row of a provider that cannot say `waiting` (Codex) and carries an open request in `asking` is sent as `waiting`, so the chime rings for it and `blocked` whether the session wrote down what blocks it. The chime and the server's marks read this list; the tiles may say less than it does. It replaced the roster's `blocks`.
+The roster's list of every session on the machine, routines and finished sessions included, one row each: `{key, id, name, flag, blocked}`. `flag` is the raw one the transcript gave (`waiting`, `ready`, `tool`, `stuck` or none), except that a row of a provider that cannot say `waiting` (Codex) and carries an open request in `asking` is sent as `waiting`, as is the row of a session with an open **Question**, so the chime rings for it and `blocked` whether the session wrote down what blocks it. The chime and the server's marks read this list; the tiles may say less than it does. It replaced the roster's `blocks`.
 _Avoid_: blocks
+
+**Question**:
+What a session put to the person with `boss-ask` (the claude-boss plugin), one file each, open while it has no answer. Shown as its own card in a strip above the columns, with options, free text and "no answer"; not a project card. The click writes the answer file; an answer is a choice, never consent.
+_Avoid_: prompt, dialog
 
 **Pin (a session)**:
 Holding a finished session open as a full tile until it is unpinned or the session closes. Kept in agentview's own state, not in config. Not the pin on a project card, which puts the project first.
