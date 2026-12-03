@@ -82,6 +82,14 @@ _Avoid_: header, title bar
 One Done when line of a track's goal on its project card, with the state it is in: worked on, waiting, planned or done, and the tickets it names. A row is done only when its box is ticked. In the code the module is `objectives.py` and the page's classes are `ov-obj*`.
 _Avoid_: objective (the goal as a whole is the objective), task, item
 
+**Paneless worker**:
+A worker with no pane of its own: a background subagent of the boss (an agent inside the boss's session, not a session) or a `claude --bg` session claude-boss listed in `pm/<track>.bg-workers`. It is placed on the ticket its own label names (`Ticket 08`, `<feature>/08`), because a ticket's Claimed by and Status are kept by hand and fall behind. Shown under **Now** on the project card. In the code the module is `live.py` and the page's classes are `lt-*`.
+_Avoid_: bg worker (a subagent is not a `--bg` session)
+
+**Ticket board**:
+A track's tickets on its project card, folded behind "Tickets · N", in lanes: working (a worker at work on it, pane or paneless), in review, ready, blocked (by a ticket still open, in any feature, or by its own Status) and done. The tickets are those of the folder the goal's `## Tickets` section names, else `.scratch/<track>/issues`, on disk or on the remote's default branch.
+_Avoid_: kanban, backlog
+
 **Working-on line**:
 A short line under a session's name that says what job the session is on, not what it is doing this minute.
 _Avoid_: subject, status line

@@ -89,10 +89,10 @@ class Now(Drawn):
         self.assertNotIn(PAGE_URL, html)
 
     def test_a_reviewing_worker_circles_and_a_quiet_one_stands_still(self):
-        html = self.draw(self.card([worker(sign="reviewing"), worker(sign="quiet", kind="bg", name="Ida")]))[0]["now"]
+        html = self.draw(self.card([worker(sign="reviewing"), worker(sign="quiet", kind="bg", name="Ida", age_min=25)]))[0]["now"]
         self.assertIn('class="sign scan"', html)
         self.assertIn('<span class="sign">🔨</span>', html)
-        self.assertIn("quiet 3 min", html)
+        self.assertIn("quiet 3 min · started 25 min ago", html)
         self.assertIn("Ida", html)
 
     def test_a_worker_whose_label_names_no_ticket_says_so_and_keeps_its_label(self):
@@ -115,6 +115,11 @@ class Board(Drawn):
     BOARD = [ticket(1, "A", "done"), ticket(2, "B", "review"), ticket(3, "C", "blocked"),
              ticket(4, "D", "ready"), ticket(8, "Retry table", "working",
                                          workers=[{"name": "w", "sign": "busy", "kind": "subagent"}])]
+
+    def test_off_the_laptop_a_done_number_opens_through_the_door(self):
+        done = ticket(1, "A", "done", links={"prs": [], "page": PAGE_URL, "door": DOOR})
+        html = self.draw(self.card(board=[done]), host="laptop.example.ts.net", open_boards=["track:shop"])[0]["board"]
+        self.assertIn(f'href="{DOOR}"', html)
 
     def test_a_card_with_no_tickets_has_no_board(self):
         self.assertEqual(self.draw(self.card())[0]["board"], "")

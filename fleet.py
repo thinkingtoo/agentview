@@ -23,9 +23,9 @@ import ask_commands
 import ci_state
 import context
 import goal_page
-import live as live_tickets
 import jump
 import lines
+import live as live_tickets
 import marks
 import objectives
 import pace
@@ -879,12 +879,12 @@ def columns_of(everyone):
         grouped.setdefault(by_key[m["key"]]["id"], []).append(m)
     merged = projects.merged_into(config_value("assign", {}))
     finished_after = positive_value("finished_after_minutes", FINISHED_AFTER)
-    # Every live session, as the registry says it: a worker with no pane counts on its track's card
+    # Every live Claude background session: a `claude --bg` worker counts on its track's card
     # while its session lives (live.card), wherever its own tile sits.
-    alive = [{"sessionId": m.get("id"), "name": m.get("name"), "status": m.get("status"), "kind": m.get("kind")}
-             for m in everyone if m.get("id")]
+    bg_sessions = [{"sessionId": m.get("id"), "name": m.get("name"), "status": m.get("status"), "kind": "bg"}
+                   for m in everyone if m.get("id") and m.get("kind") == "bg" and str(m.get("key", "")).startswith("claude:")]
     columns = [(_column(rows, by_key[rows[0]["key"]], folder_rule, follow, names, pinned, merged, own_lines,
-                        finished_after, alive),
+                        finished_after, bg_sessions),
                 _column_order(rows, by_key[rows[0]["key"]], names, pinned))
                for rows in grouped.values()]
     return [column for column, _ in sorted(columns, key=lambda pair: pair[1])]
@@ -1014,7 +1014,7 @@ def _column_name(project, names):
             else names.get("No project") or "No project")
 
 
-def _column(rows, project, folder_rule, follow, names, pinned, merged, own_lines, finished_after, alive=()):
+def _column(rows, project, folder_rule, follow, names, pinned, merged, own_lines, finished_after, bg_sessions):
     # A boss leads its column, whatever the activity: who leads before who
     # works. The rest go by `order_members`; a tie keeps the order `members` gave.
     rows = order_members(list(rows))
@@ -1046,8 +1046,9 @@ def _column(rows, project, folder_rule, follow, names, pinned, merged, own_lines
         # sessions), and the track's tickets in lanes (ticket live-tickets/01).
         boss = projects.boss_session(rows, project["raw"]) if running else None
         lead = next((m for m in rows if m.get("id") == boss), None)
-        track.update(live_tickets.card(project["raw"], boss, lead.get("cwd") or "", lead.get("name") or "", time.time(),
-                               sessions=list(alive))
+        on_panes = [ref for name in busy for ref in objectives.refs_in(crew.get(name) or "")]
+        track.update(live_tickets.card(project["raw"], boss, lead.get("cwd") or "", lead.get("name") or "",
+                                       time.time(), sessions=bg_sessions, pane=on_panes)
                      if lead and lead.get("cwd") else {"live": [], "board": []})
     # The column of no project has no name to repeat.
     column_says = working.repeats(None if project is NO_PROJECT else name, about)

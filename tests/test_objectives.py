@@ -690,7 +690,6 @@ class Signs(unittest.TestCase):
         self.assertEqual(objectives.signs(), {})
 
 
-
 class LiveOnTheCard(Fixtures):
     """A running track's card says which ticket each worker with no pane is on, and has its tickets
     in lanes (ticket live-tickets/01; what `live.card` finds is tested in test_live)."""
@@ -720,3 +719,18 @@ class LiveOnTheCard(Fixtures):
         self.config = {"assign": {"claude:s": "track:checkout"}}
         track = self.column(sess("s", self.loom, name="Femi"))
         self.assertEqual((track["live"], track["board"]), ([], []))
+
+    def test_a_ticket_a_busy_pane_worker_names_in_the_roster_is_working(self):
+        self.goal("[ ] paste/12 done")
+        self.ticket("checkout/04")
+        self.roster_of(("Mei", "checkout/04 the reader"))
+        track = self.column(self.boss("b", self.loom, "checkout"), self.worker("w", self.loom, "checkout", name="Mei"))
+        self.assertEqual([(t["ref"], t["lane"]) for t in track["board"]], [("checkout/04", "working")])
+        self.assertEqual(track["live"], [])
+
+    def test_a_session_of_another_kind_with_a_ledger_id_is_no_background_worker(self):
+        self.goal("[ ] paste/12 done")
+        (self.pm / "checkout.bg-workers").write_text('{"sid": "w", "jobId": "j", "name": "Mei"}\n')
+        track = self.column(self.boss("b", self.loom, "checkout"),
+                            sess("w", self.loom, name="resumed", status="busy", kind="interactive"))
+        self.assertEqual(track["live"], [])

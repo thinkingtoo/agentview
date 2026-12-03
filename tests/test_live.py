@@ -43,6 +43,7 @@ class Fixture(unittest.TestCase):
         git(self.repo, "remote", "add", "origin", "git@github.com:acme/shop.git")
         self.subagents = self.cfg / "projects" / registry._encode(str(self.repo)) / BOSS / "subagents"
         self.subagents.mkdir(parents=True)
+        (self.subagents.parent.parent / f"{BOSS}.jsonl").write_text("{}\n")      # the boss's own transcript
 
     def ticket(self, name, title, status="ready", more=""):
         (self.issues / name).write_text(f"# {title}\n\n**Status:** {status}\n{more}\n")
@@ -55,8 +56,8 @@ class Fixture(unittest.TestCase):
         log.write_text("{}\n")
         os.utime(log, (NOW - age, NOW - age))
 
-    def card(self, sessions=()):
-        return live.card(TRACK, BOSS, str(self.repo), "Reem", now=NOW, sessions=list(sessions))
+    def card(self, sessions=(), pane=()):
+        return live.card(TRACK, BOSS, str(self.repo), "Reem", now=NOW, sessions=list(sessions), pane=list(pane))
 
     def ledger(self, *rows):
         (self.cfg / "pm" / f"{TRACK}.bg-workers").write_text(
@@ -146,6 +147,90 @@ class Board(Fixture):
         got = live.card(TRACK, BOSS, str(tree), "Reem", now=NOW, sessions=[])
         self.assertEqual([t["ref"] for t in got["board"]], ["shop/08"])
 
+
+
+class Review(Fixture):
+    """The findings of the review round of PR 67."""
+
+    def test_a_label_in_slash_form_keeps_its_letter_suffix(self):
+        self.ticket("10-stage.md", "10: Stage")
+        self.subagent("a", "shop/10b stage")
+        self.assertEqual([(w["ticket"]["ref"], w["ticket"]["title"]) for w in self.card()["live"]],
+                         [("shop/10b", "Stage")])
+
+    def test_a_subagent_s_age_counts_from_its_start_and_a_bg_session_s_from_its_spawn(self):
+        self.subagent("a", "Ticket 01", age=30)
+        os.utime(self.subagents / "agent-a.meta.json", (NOW - 1500, NOW - 1500))
+        self.ledger({"sid": "s1", "jobId": "j1", "name": "Ida", "spawned_at": "1970-01-12T13:26:40Z"})
+        got = self.card([{"sessionId": "s1", "name": "Ida", "status": "busy", "kind": "bg"}])["live"]
+        self.assertEqual([(w["kind"], w["age_min"]) for w in got], [("subagent", 25), ("bg", 20)])
+
+    def test_the_goal_s_tickets_folder_is_read_when_it_names_another_feature(self):
+        other = self.repo / ".scratch" / "fermeture" / "issues"
+        other.mkdir(parents=True)
+        (other / "05-a.md").write_text("# 05: Ferme\n\n**Status:** ready\n")
+        (self.cfg / "pm" / f"{TRACK}.goal.md").write_text(f"# Goal\n\n## Tickets\n{other}\n\n## Next\n")
+        self.subagent("w", "fermeture/05 close")
+        got = self.card()
+        self.assertEqual([(t["ref"], t["lane"]) for t in got["board"]], [("fermeture/05", "working")])
+        self.assertEqual(got["live"][0]["ticket"]["title"], "Ferme")
+
+    def test_more_than_sixty_tickets_are_all_on_the_board(self):
+        for n in range(1, 71):
+            self.ticket(f"{n:02d}-t.md", f"{n:02d}: T{n}")
+        self.assertEqual(len(self.card()["board"]), 70)
+
+    def test_a_ticket_blocked_by_an_open_ticket_of_another_feature_or_by_its_own_word_is_blocked(self):
+        other = self.repo / ".scratch" / "infra" / "issues"
+        other.mkdir(parents=True)
+        (other / "02-x.md").write_text("# 02: X\n\n**Status:** ready\n")
+        (other / "03-y.md").write_text("# 03: Y\n\n**Status:** done\n")
+        self.ticket("01-a.md", "01: A", "ready", "**Blocked by:** infra/02")
+        self.ticket("02-b.md", "02: B", "ready", "**Blocked by:** infra/03")
+        self.ticket("03-c.md", "03: C", "blocked", "**Blocked by:** None")
+        self.assertEqual([t["lane"] for t in self.card()["board"]], ["blocked", "ready", "blocked"])
+
+    def test_blockers_named_in_the_status_line_are_read_as_blockers(self):
+        self.ticket("01-a.md", "01: A", "done (pr #150)")
+        self.ticket("02-b.md", "02: B", "in review")
+        self.ticket("03-c.md", "03: C", "blocked-by 01")
+        self.ticket("04-d.md", "04: D", "blocked-by 01, 02")
+        self.assertEqual([t["lane"] for t in self.card()["board"]], ["done", "review", "ready", "blocked"])
+
+    def test_a_ticket_a_busy_pane_worker_names_is_working(self):
+        self.ticket("04-d.md", "04: D")
+        self.ticket("05-e.md", "05: E", "done")
+        self.assertEqual([t["lane"] for t in self.card(pane=[("shop", 4), ("shop", 5), ("other", 4)])["board"]],
+                         ["working", "done"])
+
+    def test_a_closed_ticket_whose_worker_is_quiet_is_done_and_a_reviewed_one_is_in_review(self):
+        self.ticket("01-a.md", "01: A", "done")
+        self.ticket("02-b.md", "02: B")
+        self.subagent("q", "Ticket 01", age=600)
+        self.subagent("w", "Ticket 02", age=300)
+        self.subagent("r", "review", spawnDepth=2, parentAgentId="w")
+        self.assertEqual([t["lane"] for t in self.card()["board"]], ["done", "review"])
+
+    def test_subagents_are_found_beside_the_boss_s_transcript_when_its_cwd_moved(self):
+        moved = self.cfg / "projects" / "-elsewhere" / BOSS / "subagents"
+        moved.mkdir(parents=True)
+        (self.subagents.parent.parent / f"{BOSS}.jsonl").rename(moved.parent.parent / f"{BOSS}.jsonl")
+        moved.rmdir()
+        self.subagents.rename(moved)
+        self.subagents = moved
+        self.subagent("a", "Ticket 01")
+        self.assertEqual([w["id"] for w in self.card()["live"]], ["a"])
+
+    def test_a_failed_read_of_the_published_tickets_is_not_kept(self):
+        self.ticket("07-g.md", "07: G")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-qm", "tickets")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "rm", "-rq", ".scratch")
+        real = live._git
+        with unittest.mock.patch.object(live, "_git", lambda c, *a, **k: None if a[0] == "ls-tree" else real(c, *a, **k)):
+            self.assertEqual(self.card()["board"], [])
+        self.assertEqual([t["ref"] for t in self.card()["board"]], ["shop/07"])
 
 
 class Links(Fixture):

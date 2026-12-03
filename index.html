@@ -1034,22 +1034,25 @@ const liveSign = w => signOf("🔨", w.sign === "busy", false, w.sign === "revie
 const ticketNo = ref => esc(String(ref || "").split("/").pop());
 // A ticket's links: its file on GitHub, its page on the sheaf hub (from the laptop, or through the
 // door from elsewhere, as the goal link), and the pull requests it names.
+// The ticket's sheaf page as this browser can open it: on the hub from the laptop, through the door elsewhere.
+const ticketPageOf = l => ON_THE_LAPTOP ? (typeof l.page === "string" && onTheHub(l.page) ? l.page : "")
+  : (typeof l.door === "string" && onTheDoor(l.door) ? l.door : "");
 function ticketLinksOf(l) {
   if (!l || typeof l !== "object") return "";
   const out = [];
   if (typeof l.file === "string" && GITHUB.test(l.file))
     out.push(`<a href="${esc(l.file)}" target="_blank" rel="noopener" title="the ticket file on GitHub">file ↗</a>`);
-  if (ON_THE_LAPTOP && typeof l.page === "string" && onTheHub(l.page))
-    out.push(`<a href="${esc(l.page)}" target="_blank" rel="noopener" title="the ticket on the sheaf hub">page ↗</a>`);
-  else if (!ON_THE_LAPTOP && typeof l.door === "string" && onTheDoor(l.door))
-    out.push(`<a href="${esc(l.door)}" target="_blank" rel="noopener" title="the ticket, through the door to the laptop's sheaf hub">page ↗</a>`);
+  const page = ticketPageOf(l);
+  if (page)
+    out.push(`<a href="${esc(page)}" target="_blank" rel="noopener" title="the ticket on the sheaf hub">page ↗</a>`);
   for (const pr of Array.isArray(l.prs) ? l.prs : [])
     if (pr && Number.isInteger(pr.n) && typeof pr.url === "string" && GITHUB.test(pr.url))
       out.push(`<a href="${esc(pr.url)}" target="_blank" rel="noopener" title="pull request ${pr.n}">#${pr.n}</a>`);
   return out.length ? `<span class="lt-links">${out.join(" ")}</span>` : "";
 }
-const liveAge = w => w.sign === "busy" ? "working now" : w.sign === "reviewing" ? "review running"
-  : Number.isInteger(w.since_min) ? `quiet ${w.since_min} min` : "at rest";
+const liveAge = w => (w.sign === "busy" ? "working now" : w.sign === "reviewing" ? "review running"
+  : Number.isInteger(w.since_min) ? `quiet ${w.since_min} min` : "at rest")
+  + (Number.isInteger(w.age_min) ? ` · started ${w.age_min} min ago` : "");
 // A: "Now", one line per worker, its ticket first.
 function nowOf(c) {
   const live = liveOf(c);
@@ -1080,8 +1083,7 @@ function ticketBoardOf(c) {
     return `<div class="lt-lane ${k}"><div class="lt-h">${word} · ${ts.length}</div>${short
       ? `<div class="lt-nums">${ts.map(t => {
           const l = t.links || {};
-          const href = ON_THE_LAPTOP && typeof l.page === "string" && onTheHub(l.page) ? l.page
-            : typeof l.file === "string" && GITHUB.test(l.file) ? l.file : "";
+          const href = ticketPageOf(l) || (typeof l.file === "string" && GITHUB.test(l.file) ? l.file : "");
           const n = String(t.n).padStart(2, "0");
           return href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="${esc(t.title)}">${n}</a>`
             : `<span title="${esc(t.title)}">${n}</span>`;
