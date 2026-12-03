@@ -171,7 +171,62 @@ def restorable(live_ids):
     tabs += [t for t in snapshot.unseen_tmux(snapshot.live_peers(), snapshot.tmux_panes(), clients)
              if t not in tabs]
     return {"taken_at": snap["taken_at"],
-            "names": [s["name"] or s["sessionId"][:8] for s in gone] + [f"tmux {t}" for t in tabs]}
+            "names": [s["name"] or s["sessionId"][:8] for s in gone] + [f"tmux {t}" for t in tabs],
+            **restore_run()}
+
+
+_RESTORE = {"lock": threading.Lock()}   # one restore at a time
+RESTORE_MARK = "--- restore "    # opens a run in the log
+RESTORE_PID = "--- pid "         # the run's process, written once it is started
+RESTORE_DONE = snapshot.RESTORE_DONE
+
+
+def restore_log():
+    return snapshot.store().parent / "restore.log"
+
+
+def restore_run():
+    """Whether a restore is running now, and what the last one could not open.
+
+    The page used to say "reopening…" from the click until the sessions showed
+    up, and kept saying it after a restore had ended without opening them
+    (2026-12-03). The answer comes from the process and its log instead."""
+    try:
+        text = restore_log().read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    head, mark, run = text.rpartition(RESTORE_MARK)
+    if not mark:
+        return {"running": False, "failed": [], "error": ""}
+    lines = run.splitlines()
+    pid = next((ln[len(RESTORE_PID):].strip() for ln in lines if ln.startswith(RESTORE_PID)), "")
+    # Read from /proc, not kept in memory: the restore outlives a restart of
+    # the server, and a click after one would start a second restore.
+    running = _restore_alive(pid)
+    # One outcome per thing that did not open: a tmux tab tried twice is one,
+    # and a tab never tried because WezTerm would not start is one too.
+    failed = {}
+    for ln in lines:
+        if ln.startswith(("failed ", "skip ")):
+            what = ln.split(None, 1)[1] if " " in ln else ln
+            failed[what.partition(": ")[0]] = what
+    error = ""
+    if not running and RESTORE_DONE not in lines:
+        tail = [ln for ln in lines[1:] if ln.strip() and not ln.startswith(RESTORE_PID)]
+        error = tail[-1].strip() if tail else "the restore stopped before its end"
+    return {"running": running, "failed": list(failed.values()), "error": error}
+
+
+def _restore_alive(pid):
+    if not pid.isdigit():
+        return False
+    try:
+        argv = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
+    # Pids are handed out again: it must still be `… snapshot.py restore`.
+    return any(Path(a.decode(errors="replace")).name == "snapshot.py" and argv[i + 1:i + 2] == [b"restore"]
+               for i, a in enumerate(argv))
 
 
 _TITLES = {}
@@ -761,12 +816,20 @@ class Handler(BaseHTTPRequestHandler):
     def _restore(self, body):
         """Reopen what the last boot left running. In the background: resuming
         goes one session at a time and takes a while, and the page keeps polling."""
-        out = snapshot.store().parent / "restore.log"
+        out = restore_log()
         out.parent.mkdir(parents=True, exist_ok=True)
-        with open(out, "a") as fh:
-            subprocess.Popen([sys.executable, str(HERE / "snapshot.py"), "restore"],
-                             stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             start_new_session=True, cwd=str(HERE))
+        with _RESTORE["lock"]:
+            if restore_run()["running"]:
+                return self._send(json.dumps({"ok": True, "log": str(out), "running": True}),
+                                  "application/json")
+            with open(out, "a") as fh:
+                fh.write(f"{RESTORE_MARK}{time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                fh.flush()
+                proc = subprocess.Popen(
+                    [sys.executable, str(HERE / "snapshot.py"), "restore"],
+                    stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                    start_new_session=True, cwd=str(HERE))
+                fh.write(f"{RESTORE_PID}{proc.pid}\n")
         self._send(json.dumps({"ok": True, "log": str(out)}), "application/json")
 
     def _revive(self, body):

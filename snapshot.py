@@ -29,6 +29,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import desktop  # noqa: E402
 import scope  # noqa: E402
 from providers import claude, registry  # noqa: E402
 
@@ -147,7 +148,8 @@ def _natural(name):
 
 def _run(argv, timeout=5):
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                              env=desktop.env_for(argv))
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -232,9 +234,10 @@ WEZ_CLI = ["wezterm", "cli", "--no-auto-start"]
 
 
 def _wez_list(sock=None):
-    env = None
+    # With no socket named: the GUI a spawn lands in (`desktop.gui_socket`).
+    env = desktop.env(socket=not sock)
     if sock:
-        env = {k: v for k, v in os.environ.items() if k != "WEZTERM_PANE"}
+        env.pop("WEZTERM_PANE", None)
         env["WEZTERM_UNIX_SOCKET"] = str(sock)
     try:
         res = subprocess.run(WEZ_CLI + ["list", "--format", "json"], capture_output=True,
@@ -762,6 +765,16 @@ def restore(snap, dry=False, log=print):
     for rec in live_peers():
         if rec["tty"] in window_of_tty:
             live_tab_window[rec["sessionId"]] = window_of_tty[rec["tty"]]
+    no_gui = ""         # why WezTerm could not be started, once it could not
+
+    def not_opened(rec, what, why):
+        """A tab that did not open. A session in it is not lost: it is left
+        in `todo` and gets its own tmux session below, so it is no failure."""
+        if rec:
+            log(f"moved   {_label(rec)}: {why}; to its own tmux session")
+        else:
+            log(f"failed  {what}: {why}")
+
     for win in snap.get("wezterm", []):
         # A window that is partly still open gets its missing tabs back.
         window_id = next((w for w in (
@@ -784,14 +797,28 @@ def restore(snap, dry=False, log=print):
             if dry:
                 (launch(rec, what, []) if rec else log(f"tab     {what}"))
                 continue
+            if no_gui:
+                if not rec:       # a session goes to its own tmux session below
+                    log(f"skip    {what}: no WezTerm")
+                continue
             if not gui:
-                window_id, gui = _start_gui(cwd, argv, rec), True
+                window_id, why = _start_gui(cwd, argv, rec)
+                if why:
+                    # Nothing ran, and no later tab tries again.
+                    no_gui = why
+                    not_opened(rec, what, why)
+                    continue
+                gui = True
+                # A window still starting at the deadline may yet open, with
+                # the session in it: it is not started a second time.
+                how = "new WezTerm" if window_id is not None else "new WezTerm, not confirmed"
                 if rec:
                     started += 1
                     todo.pop(rec["sessionId"], None)
+                    log(f"resume  {_label(rec):28} {what} ({how})")
                     wait_named(rec["sessionId"])
                 else:
-                    log(f"tab     {what} (new WezTerm)")
+                    log(f"tab     {what} ({how})")
                 continue
             spawn = WEZ_CLI + ["spawn"]
             spawn += ["--window-id", str(window_id)] if window_id is not None else ["--new-window"]
@@ -802,14 +829,18 @@ def restore(snap, dry=False, log=print):
             if rec:
                 seed_name(rec["sessionId"], rec["name"])
             res = _run(spawn)
-            if res and res.returncode == 0 and window_id is None:
+            if not res or res.returncode != 0:
+                # Logged, never counted: a tab that did not open was reported
+                # as opened, and the page waited on it (2026-12-03).
+                not_opened(rec, what, _why(res))
+                continue
+            if window_id is None:
                 window_id = _window_of(res.stdout.strip())
             if rec:
-                if res and res.returncode == 0:
-                    started += 1
-                    todo.pop(rec["sessionId"], None)
-                    log(f"resume  {rec['name'] or rec['sessionId'][:8]:28} {what}")
-                    wait_named(rec["sessionId"])
+                started += 1
+                todo.pop(rec["sessionId"], None)
+                log(f"resume  {_label(rec):28} {what}")
+                wait_named(rec["sessionId"])
             else:
                 log(f"tab     {what}")
 
@@ -825,19 +856,46 @@ def restore(snap, dry=False, log=print):
     extra = None
     for name in unseen_tmux(live_peers(), tmux_panes(), tmux_clients()):
         argv = ["tmux", "attach", "-t", f"={name}"]
-        log(f"tab     tmux {name}")
         if dry:
+            log(f"tab     tmux {name}")
+            continue
+        if no_gui:
+            log(f"skip    tmux {name}: no WezTerm")
             continue
         if not _gui_running():
-            extra = _start_gui(None, argv, None)
+            extra, why = _start_gui(None, argv, None)
+            if why:
+                no_gui = why
+                log(f"failed  tmux {name}: {why}")
+            else:
+                log(f"tab     tmux {name} (new WezTerm)")
             continue
         spawn = WEZ_CLI + ["spawn"] + (["--window-id", str(extra)] if extra is not None
                                       else ["--new-window"]) + ["--"] + argv
         res = _run(spawn)
-        if res and res.returncode == 0 and extra is None:
+        if not res or res.returncode != 0:
+            log(f"failed  tmux {name}: {_why(res)}")
+            continue
+        log(f"tab     tmux {name}")
+        if extra is None:
             extra = _window_of(res.stdout.strip())
     log(f"{'would resume' if dry else 'resumed'} {started if not dry else len(missing(snap, live_ids))} session(s)")
     return started
+
+
+RESTORE_DONE = "--- done"
+
+
+def _label(rec):
+    return rec["name"] or rec["sessionId"][:8]
+
+
+def _why(res):
+    """One line on why a command failed, from its result."""
+    if res is None:
+        return "did not run"
+    lines = (res.stderr or "").strip().splitlines()
+    return lines[-1][:200] if lines else f"exited {res.returncode}"
 
 
 def snap_ids(snap):
@@ -865,20 +923,35 @@ def _gui_running():
     return bool(res and res.returncode == 0)
 
 
+GUI_WAIT = 20      # seconds a new WezTerm gets to show a window
+
+
 def _start_gui(cwd, argv, rec):
+    """Start a WezTerm window running argv. Returns (window_id, why): the
+    window's id when it shows up; None and the reason when `wezterm start`
+    exited, which is a window that will not come, so argv did not run; None
+    and "" when it is still starting after GUI_WAIT, which may yet open it."""
     if rec:
         seed_name(rec["sessionId"], rec["name"])
     cmd = ["wezterm", "start"] + (["--cwd", cwd] if cwd else []) + (["--"] + argv if argv else [])
     cmd = scope.wrap(cmd, "wezterm window")
-    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL, start_new_session=True)
-    deadline = time.time() + 20
+    try:
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True,
+                                env=desktop.env(socket=False))
+    except OSError as e:
+        return None, f"wezterm: {e}"
+    deadline = time.time() + GUI_WAIT
     while time.time() < deadline:
         panes = wez_panes() if _gui_running() else []
         if panes:
-            return panes[-1]["window_id"]
+            return panes[-1]["window_id"], ""
+        code = proc.poll()
+        if code is not None and not _gui_running():
+            return None, (f"wezterm start exited {code} (see the wezterm-gui-log files "
+                          f"in {desktop.run_dir()})")
         time.sleep(0.5)
-    return None
+    return None, ""
 
 
 # ------------------------------------------------------------- tab titles
@@ -1047,6 +1120,7 @@ def main(argv):
         if "--dry-run" not in argv:
             time.sleep(3)
             name_tabs(log=print)
+        print(RESTORE_DONE)     # the page reads a run without it as one that broke off
         return 0
     print(__doc__)
     return 2
