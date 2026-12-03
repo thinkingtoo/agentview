@@ -483,6 +483,36 @@ header button { white-space: nowrap; }
   #pager .dots button.on::after { width:9px; height:9px; opacity:1; outline:2px solid var(--ink); outline-offset:1px; }
 }
 @media (min-width: 601px) { #pager { display:none; } }
+  /* PROTOTYPE: live tickets */
+  #proto-bar { position:fixed; bottom:14px; left:50%; transform:translateX(-50%); z-index:9999; display:flex; gap:10px;
+    align-items:center; background:#111; color:#fff; border:2px solid #f0f; border-radius:999px; padding:6px 14px;
+    font:600 13px system-ui; box-shadow:0 4px 18px rgba(0,0,0,.5); }
+  #proto-bar button { background:#333; color:#fff; border:0; border-radius:999px; padding:2px 10px; cursor:pointer; font-size:14px; }
+  #proto-banner { background:#f0f; color:#000; font:700 12px system-ui; text-align:center; padding:3px; }
+  .p-now, .p-board { margin:8px 0 4px; padding:7px 8px; border:1px solid var(--line); border-radius:8px;
+    background:color-mix(in srgb,var(--busy) 5%,var(--card)); font-size:12.5px; }
+  .p-now.empty, .p-board.empty { color:var(--faint); background:none; }
+  .p-h { font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); margin-bottom:4px; }
+  .p-line { padding:3px 0; border-top:1px dashed var(--line); }
+  .p-line:first-of-type { border-top:0; }
+  .p-ref { display:inline-block; min-width:2.2em; text-align:center; font-weight:700; font-variant-numeric:tabular-nums;
+    background:color-mix(in srgb,var(--accent) 20%,transparent); color:var(--accent); border-radius:5px; padding:0 4px; margin-right:4px; }
+  .p-ref.none { background:none; color:var(--faint); font-weight:400; }
+  .p-title { font-weight:600; }
+  .p-meta { display:block; color:var(--faint); font-size:11.5px; margin-left:1.6em; }
+  .p-kind { font-size:10px; text-transform:uppercase; letter-spacing:.05em; border:1px solid var(--line); border-radius:4px;
+    padding:0 4px; margin:0 3px; color:var(--faint); }
+  .p-kind.bg { color:var(--wait); border-color:color-mix(in srgb,var(--wait) 50%,transparent); }
+  .p-kind.subagent { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 50%,transparent); }
+  .p-demo { font-size:10px; background:#f0f; color:#000; border-radius:4px; padding:0 4px; margin-left:3px; }
+  .p-tile { border-left:3px solid var(--busy); margin-left:14px; }
+  .p-tile.quiet { border-left-color:var(--idle); }
+  .p-chip { display:inline-block; font-size:11px; font-weight:700; color:var(--accent); margin:2px 0; }
+  .p-lane { margin-bottom:6px; }
+  .p-lane.bezig .p-h { color:var(--busy); }
+  .p-tk { padding:2px 0; }
+  .p-tk b { font-variant-numeric:tabular-nums; margin:0 4px; color:var(--accent); }
+  .p-nums span { display:inline-block; font-size:11px; color:var(--faint); border:1px solid var(--line); border-radius:4px; padding:0 3px; margin:1px; }
 </style>
 </head>
 <body>
@@ -991,6 +1021,79 @@ const known = (table, key) => Object.prototype.hasOwnProperty.call(table, key) ?
 const STATE_WORD = { needs: "NEEDS YOU", error: "ERROR", hung: "HUNG", limit: "LIMIT",
                      moving: "MOVING", waiting: "WAITING", idle: "ALL IDLE" };
 
+// ---------------------------------------------------------------- PROTOTYPE: live tickets
+const PROTO_VARIANTS = { A: "Nu bezig op de kaart", B: "Een tegel per worker", C: "Ticketbord" };
+const PROTO_VARIANT = (() => { const v = new URLSearchParams(location.search).get("variant") || "A";
+  return PROTO_VARIANTS[v] ? v : "A"; })();
+const KIND_WORD = { subagent: "subagent", bg: "achtergrond", pane: "pane" };
+const liveOf = c => Array.isArray(c.track?.live) ? c.track.live : [];
+const pSign = w => signOf("🔨", w.sign === "busy", w.sign === "quiet", w.sign === "reviewing");
+const pKind = w => `<span class="p-kind ${esc(w.kind)}">${esc(KIND_WORD[w.kind] || w.kind)}</span>${w.demo ? `<span class="p-demo">demo</span>` : ""}`;
+const pRef = t => t ? `<span class="p-ref" title="${esc(t.status ? "Status in het ticket: " + t.status : "")}">${esc(t.ref.split("/").pop())}</span>` : `<span class="p-ref none">geen ticket</span>`;
+const pAge = w => w.sign === "busy" ? "schrijft nu" : w.sign === "reviewing" ? "review loopt" : `${w.since_min} min stil`;
+
+// A: one block on the card, "Nu bezig": a line per worker, ticket first.
+function protoNow(c) {
+  const live = liveOf(c);
+  if (!live.length) return `<div class="p-now empty">Nu bezig: geen worker</div>`;
+  return `<div class="p-now"><div class="p-h">Nu bezig · ${live.length}</div>${live.map(w => `
+    <div class="p-line">${pSign(w)} ${pRef(w.ticket)}
+      <span class="p-title" title="${esc(w.label)}">${esc(w.ticket?.title || w.label)}</span>
+      <span class="p-meta">${pKind(w)} ${esc(w.kind === "subagent" ? "van " + w.of : w.name)} · ${esc(pAge(w))}${
+        w.row ? ` · objective: ${esc(w.row)}` : ""}</span></div>`).join("")}</div>`;
+}
+
+// B: every worker is a tile of its own under the boss, as a pane worker is today, with its ticket on it.
+function protoTiles(c) {
+  const live = liveOf(c);
+  const own = c.sessions.map(tile).join("");
+  return own + live.map(w => `<div class="tile p-tile ${w.sign === "busy" ? "" : "quiet"}">
+    <div class="rhead">${pSign(w)}<span class="nm">${esc(w.kind === "subagent" ? (w.ticket ? "ticket " + w.ticket.ref.split("/").pop() : w.name) : w.name)}</span>${pKind(w)}</div>
+    ${w.ticket ? `<div class="p-chip">${esc(w.ticket.ref)}</div>` : ""}
+    <div class="tline" title="${esc(w.label)}">${esc(w.ticket?.title || w.label)}</div>
+    <div class="mv">${esc(w.kind === "subagent" ? "subagent van " + w.of : "achtergrond-sessie, attach om te kijken")} · ${esc(pAge(w))}</div>
+  </div>`).join("");
+}
+
+// C: the track's tickets in lanes; a ticket with a worker on it carries the worker's sign.
+const LANES = [["bezig", "Bezig"], ["review", "In review"], ["klaar-om-te-starten", "Klaar om te starten"],
+               ["geblokkeerd", "Geblokkeerd"], ["klaar", "Klaar"]];
+function protoBoard(c) {
+  const b = Array.isArray(c.track?.board) ? c.track.board : [];
+  if (!b.length) return `<div class="p-board empty">Geen tickets gevonden in .scratch/${esc(c.raw)}/issues</div>`;
+  return `<div class="p-board">${LANES.map(([k, word]) => {
+    const ts = b.filter(t => t.lane === k);
+    if (!ts.length) return "";
+    const fold = k === "klaar" || k === "geblokkeerd";
+    return `<div class="p-lane ${k}"><div class="p-h">${word} · ${ts.length}</div>${fold
+      ? `<div class="p-nums">${ts.map(t => `<span title="${esc(t.title)}">${String(t.n).padStart(2, "0")}</span>`).join(" ")}</div>`
+      : ts.map(t => `<div class="p-tk">${(t.workers || []).map(w => pSign(w)).join("")}<b>${String(t.n).padStart(2, "0")}</b>
+          <span class="p-title" title="${esc(t.status)}">${esc(t.title)}</span>${
+          (t.workers || []).length ? `<span class="p-meta">${t.workers.map(w => pKind(w)).join(" ")}</span>` : ""}</div>`).join("")}</div>`;
+  }).join("")}</div>`;
+}
+
+function protoSwitcher() {
+  const keys = Object.keys(PROTO_VARIANTS);
+  const go = d => { const i = (keys.indexOf(PROTO_VARIANT) + d + keys.length) % keys.length;
+    const u = new URL(location.href); u.searchParams.set("variant", keys[i]); location.replace(u); };
+  const bar = document.createElement("div");
+  bar.id = "proto-bar";
+  bar.innerHTML = `<button data-d="-1">←</button><span>${PROTO_VARIANT} · ${PROTO_VARIANTS[PROTO_VARIANT]}</span><button data-d="1">→</button>`;
+  bar.addEventListener("click", e => { const d = e.target.dataset?.d; if (d) go(Number(d)); });
+  document.body.appendChild(bar);
+  const banner = document.createElement("div");
+  banner.id = "proto-banner";
+  banner.textContent = "PROTOTYPE, alleen-lezen: echte gegevens van agentview, klikken veranderen niets";
+  document.body.prepend(banner);
+  document.addEventListener("keydown", e => {
+    if (e.target.closest?.("input, textarea, [contenteditable]")) return;
+    if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1);
+  });
+}
+document.addEventListener("DOMContentLoaded", protoSwitcher);
+// ---------------------------------------------------------------- end PROTOTYPE
+
 function column(c) {
   // The state is always the card's second line, never above the name.
   const said = known(STATE_WORD, c.state);
@@ -998,9 +1101,14 @@ function column(c) {
   const st = said ? c.state : "other";
   // Lit up: a column with none of those sessions is only its card.
   const shrunk = LIGHT && !c.sessions.some(t => t.counted === LIGHT);
+  // PROTOTYPE (prototype/live-tickets): three ways to show which ticket each worker is on, live.
+  const pv = PROTO_VARIANT;
+  const lead = c.kind === "track" && pv === "A" ? protoNow(c) : "";
+  const board = c.kind === "track" && pv === "C" ? protoBoard(c) : "";
+  const tiles = c.kind === "track" && pv === "B" ? protoTiles(c) : c.sessions.map(tile).join("");
   return `<section class="ov-col ${shrunk ? "shrunk" : ""}" data-project="${esc(c.project)}">
-    <div class="ov-head st-${st} ${c.pinned ? "pinned" : ""}">${headOf(c, word)}${contextOf(c)}${footOf(c)}${movementOf(c)}${mergedOf(c)}</div>
-    ${c.sessions.map(tile).join("")}
+    <div class="ov-head st-${st} ${c.pinned ? "pinned" : ""}">${headOf(c, word)}${lead}${board}${contextOf(c)}${footOf(c)}${movementOf(c)}${mergedOf(c)}</div>
+    ${tiles}
     ${pillsOf(c)}
   </section>`;
 }
