@@ -689,3 +689,34 @@ class Signs(unittest.TestCase):
         self.assertEqual(got, {"Farid": "reviewing", "Lea": "busy", "Mo": "watching"})
         self.assertEqual(objectives.signs(), {})
 
+
+
+class LiveOnTheCard(Fixtures):
+    """A running track's card says which ticket each worker with no pane is on, and has its tickets
+    in lanes (ticket live-tickets/01; what `live.card` finds is tested in test_live)."""
+
+    def column(self, *sessions):
+        got = self.claude(*sessions)
+        return next(c for c in got["columns"] if c["project"] == "track:checkout")["track"]
+
+    def test_a_background_session_in_the_tracks_ledger_is_live_on_its_ticket_and_on_the_board(self):
+        self.goal("[ ] paste/12 done")
+        self.ticket("checkout/03", title="The reader")
+        (self.pm / "checkout.bg-workers").write_text('{"sid": "w", "jobId": "j", "name": "Mei"}\n')
+        track = self.column(self.boss("b", self.loom, "checkout"),
+                            sess("w", self.loom, name="checkout/03 reader", status="busy", kind="bg"))
+        self.assertEqual([(w["name"], w["kind"], w["sign"], w["ticket"]["ref"], w["ticket"]["title"])
+                          for w in track["live"]], [("Mei", "bg", "busy", "checkout/03", "The reader")])
+        self.assertEqual([(t["ref"], t["lane"]) for t in track["board"]], [("checkout/03", "working")])
+
+    def test_a_ledger_row_whose_session_is_gone_puts_nobody_on_the_card(self):
+        self.goal("[ ] paste/12 done")
+        (self.pm / "checkout.bg-workers").write_text('{"sid": "gone", "jobId": "j", "name": "Mei"}\n')
+        self.assertEqual(self.column(self.boss("b", self.loom, "checkout"))["live"], [])
+
+    def test_a_track_with_no_boss_running_has_nothing_live_and_no_board(self):
+        self.goal("[ ] paste/12 done")
+        self.ticket("checkout/03")
+        self.config = {"assign": {"claude:s": "track:checkout"}}
+        track = self.column(sess("s", self.loom, name="Femi"))
+        self.assertEqual((track["live"], track["board"]), ([], []))

@@ -309,7 +309,28 @@ def of(track, now, run=_run, start=_start, boss=None):
     if path is None:
         return {"url": None, "why": NO_ROOT}
     out = {"url": f"http://127.0.0.1:{port}{path}", "why": ""}
+    if door := _door(path):
+        out["door"] = door
+    return out
+
+
+def _door(path):
     door = os.environ.get(DOOR, "").strip().rstrip("/").lower()
-    if DOOR_ORIGIN.fullmatch(door):
-        out["door"] = door + path
+    return door + path if DOOR_ORIGIN.fullmatch(door) else None
+
+
+def page_of(path):
+    """`{"url"[, "door"]}` of a markdown file's page on the hub the last look found,
+    or None: no hub known, or no root sheaf keeps holds the file. Asks sheaf nothing
+    and binds nothing: a ticket's page is read, never Told through."""
+    with _LOCK:
+        port = _hub["port"] if _hub["at"] is not None else None
+    if port is None:
+        return None
+    address = _address(str(path), _roots())
+    if address is None:
+        return None
+    out = {"url": f"http://127.0.0.1:{port}{address}"}
+    if door := _door(address):
+        out["door"] = door
     return out

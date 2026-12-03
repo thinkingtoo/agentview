@@ -295,6 +295,32 @@ class GoalPage(Fixture):
 BOSS, OTHER = "7c1e4d5a-0000-4000-8000-00000000b055", "a9a9a529-0000-4000-8000-0000000000aa"
 
 
+class FilePage(Fixture):
+    """The page of any markdown file under a root sheaf keeps, on the hub a goal's look found
+    (ticket live-tickets/01: a ticket on the card links to its page). Never asks sheaf itself."""
+    def test_a_file_under_a_registered_root_has_its_page_on_the_hub_found_last(self):
+        of("checkout", now=100, run=Sheaf(port=27500))
+        ticket = self.home / ".scratch" / "shop" / "issues" / "01-a b.md"
+        ticket.parent.mkdir(parents=True)
+        ticket.write_text("# 01: A\n")
+        self.assertEqual(goal_page.page_of(ticket),
+                         {"url": "http://127.0.0.1:27500/claude/.scratch/shop/issues/01-a%20b.md"})
+        with unittest.mock.patch.dict("os.environ", {goal_page.DOOR: "https://laptop.tailnet.ts.net:8446"}):
+            self.assertEqual(goal_page.page_of(ticket)["door"],
+                             "https://laptop.tailnet.ts.net:8446/claude/.scratch/shop/issues/01-a%20b.md")
+
+    def test_no_hub_known_or_no_root_holding_it_gives_no_page(self):
+        outside = self.disk / "elsewhere" / "01-a.md"
+        outside.parent.mkdir()
+        outside.write_text("# A\n")
+        self.assertIsNone(goal_page.page_of(self.home / "pm" / "checkout.goal.md"))   # no look yet
+        of("checkout", now=100, run=Sheaf())
+        self.assertIsNone(goal_page.page_of(outside))
+        goal_page.forget()
+        of("checkout", now=100, run=Sheaf(port=None))
+        self.assertIsNone(goal_page.page_of(self.home / "pm" / "checkout.goal.md"))
+
+
 class Binding(Fixture):
 
     """A track's boss is the session a comment or Tell on its goal page reaches (boss-track/26). The
