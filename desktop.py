@@ -25,6 +25,7 @@ with it would hand `WEZTERM_UNIX_SOCKET` on to every pane.
 """
 import os
 import subprocess
+import time
 from pathlib import Path
 
 DISPLAY_KEYS = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")
@@ -54,9 +55,22 @@ def gui_alive(sock, proc="/proc"):
         return False
 
 
+def _gui_display(sock, proc="/proc"):
+    """The DISPLAY the GUI behind a socket was started on, or ""."""
+    try:
+        raw = Path(proc, str(_gui_pid(sock)), "environ").read_bytes()
+    except OSError:
+        return ""
+    for item in raw.split(b"\0"):
+        if item.startswith(b"DISPLAY="):
+            return item[len(b"DISPLAY="):].decode(errors="replace")
+    return ""
+
+
 def gui_socket(environ=None, where=None, proc="/proc"):
     """The socket of the WezTerm GUI `wezterm cli` should talk to, or None
-    when no GUI is running."""
+    when no GUI is running. With a DISPLAY known, a GUI on another display is
+    taken only when none runs on this one."""
     environ = os.environ if environ is None else environ
     where = Path(where) if where else run_dir()
     own = environ.get("WEZTERM_UNIX_SOCKET")
@@ -64,26 +78,54 @@ def gui_socket(environ=None, where=None, proc="/proc"):
         return Path(own)
     display = environ.get("DISPLAY") or ""
     try:
-        links = sorted(where.glob(f"*{LINK_SUFFIX}"),
-                       key=lambda p: p.name != f"x11-{display}{LINK_SUFFIX}")
+        links = ([where / f"x11-{display}{LINK_SUFFIX}"] if display
+                 else sorted(where.glob(f"*{LINK_SUFFIX}")))
         socks = list(where.glob("gui-sock-*"))
     except OSError:
         return None
     for link in links:
         try:
-            target = link.resolve()
+            target = link.resolve(strict=True)
         except OSError:
             continue
         if gui_alive(target, proc):
             return target
-    alive = [s for s in socks if gui_alive(s, proc)]
-    if not alive:
-        return None
-    return max(alive, key=lambda s: (s.stat().st_mtime, _gui_pid(s)))
+    alive = []
+    for sock in socks:
+        if not gui_alive(sock, proc):
+            continue
+        try:
+            mtime = sock.stat().st_mtime      # a GUI may close in between
+        except OSError:
+            continue
+        here = not display or _gui_display(sock, proc) in ("", display)
+        alive.append((here, mtime, _gui_pid(sock), sock))
+    return max(alive)[3] if alive else None
 
 
-def session_display(run=subprocess.run):
-    """DISPLAY and friends as the user manager has them now, or {}."""
+def gui_pid():
+    """The pid of the WezTerm GUI `wezterm cli` talks to under `env()`: the
+    window to raise after a spawn there. None when there is none."""
+    sock = env().get("WEZTERM_UNIX_SOCKET")
+    return _gui_pid(sock) if sock else None
+
+
+DISPLAY_TTL = 30      # seconds the user manager's answer is kept
+_DISPLAY = {"at": None, "got": {}}
+
+
+def session_display(run=subprocess.run, now=time.monotonic):
+    """DISPLAY and friends as the user manager has them, or {}. Kept for
+    DISPLAY_TTL: a service with no display asks on every screen command."""
+    at = _DISPLAY["at"]
+    if at is not None and now() - at < DISPLAY_TTL:
+        return dict(_DISPLAY["got"])
+    got = _ask_user_manager(run)
+    _DISPLAY.update(at=now(), got=got)
+    return dict(got)
+
+
+def _ask_user_manager(run):
     try:
         res = run(["systemctl", "--user", "show-environment"],
                   capture_output=True, text=True, timeout=3)
@@ -94,7 +136,9 @@ def session_display(run=subprocess.run):
     got = {}
     for line in res.stdout.splitlines():
         key, sep, value = line.partition("=")
-        if sep and key in DISPLAY_KEYS and value:
+        # A value systemd had to quote ($'…', "…") is left out: passed on
+        # as printed it would be wrong, and no value beats a wrong one.
+        if sep and key in DISPLAY_KEYS and value and value[0] not in "$'\"":
             got[key] = value
     return got
 

@@ -2085,14 +2085,23 @@ let RESTORING = false;   // from the click until the server has answered
 function drawRestore(info) {
   const b = document.getElementById("restore");
   const n = info && info.names ? info.names.length : 0;
-  b.hidden = !n;
-  if (!n) { RESTORING = false; return; }
-  const at = new Date(info.taken_at * 1000);
-  const when = at.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  const failed = info.failed || [];
-  if (info.running || RESTORING) b.textContent = `reopening ${n}…`;
-  else b.textContent = `↺ reopen ${n} from ${when}` + (failed.length ? ` · last try: ${failed.length} failed` : "");
-  b.title = info.names.join(", ") + (failed.length && !info.running ? "\n\nLast try:\n" + failed.join("\n") : "");
+  const failed = (info && info.failed) || [];
+  const error = (info && info.error) || "";
+  const running = info && (info.running || RESTORING);
+  // A last try that went wrong is said even with nothing left to reopen: a
+  // shell tab that did not open is not on the button's list.
+  const said = !running && (failed.length || error);
+  b.hidden = !n && !running && !said;
+  if (b.hidden) { RESTORING = false; return; }
+  const note = error ? " · last try broke off" : failed.length ? ` · last try: ${failed.length} not opened` : "";
+  if (running) b.textContent = `reopening ${n}…`;
+  else if (!n) b.textContent = "last reopen" + note;
+  else {
+    const at = new Date(info.taken_at * 1000);
+    const when = at.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    b.textContent = `↺ reopen ${n} from ${when}` + note;
+  }
+  b.title = (info.names || []).join(", ") + (said ? "\n\nLast try:\n" + [error, ...failed].filter(Boolean).join("\n") : "");
 }
 document.getElementById("restore").addEventListener("click", async () => {
   if (RESTORING) return;

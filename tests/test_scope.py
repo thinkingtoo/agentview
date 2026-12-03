@@ -210,7 +210,7 @@ class Restoring(Scoped):
 class Windows(Scoped):
     def test_a_window_started_by_the_closed_list_is_scoped(self):
         popen = mock.Mock()
-        with mock.patch.object(jump, "_pid_of_command", return_value=None), \
+        with mock.patch.object(jump, "_wezterm_gui", return_value=None), \
                 mock.patch.object(jump.subprocess, "Popen", popen):
             done = jump.open_tab(["claude", "--resume", "s1"], cwd="/tmp")
         self.assertTrue(done["ok"])
@@ -226,7 +226,7 @@ class Windows(Scoped):
             ran.append(argv)
             return ok(stdout='[{"window_id": 3}]' if "list" in argv else "7")
 
-        with mock.patch.object(jump, "_pid_of_command", return_value=123), \
+        with mock.patch.object(jump, "_wezterm_gui", return_value=123), \
                 mock.patch.object(jump, "_run", side_effect=run), \
                 mock.patch.object(jump, "_raise"):
             done = jump.open_tab(["claude"], cwd="/tmp")
@@ -239,7 +239,7 @@ class Windows(Scoped):
     def test_with_no_user_manager_the_window_still_opens(self):
         popen = mock.Mock()
         with mock.patch.object(scope, "why_not", return_value="systemd-run exited 1: no bus"), \
-                mock.patch.object(jump, "_pid_of_command", return_value=None), \
+                mock.patch.object(jump, "_wezterm_gui", return_value=None), \
                 mock.patch.object(jump.subprocess, "Popen", popen):
             done = jump.open_tab(["claude"], cwd="/tmp")
         self.assertTrue(done["ok"])

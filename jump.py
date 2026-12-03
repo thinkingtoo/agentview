@@ -189,9 +189,16 @@ def wezterm_panes():
     except ValueError:
         return []
     # Every pane belongs to the one GUI process; its window is what gets raised.
-    term_pid = _pid_of_command("wezterm-gui")
+    term_pid = _wezterm_gui()
     return [{"pane_id": p["pane_id"], "tty_name": p.get("tty_name"),
              "term_pid": term_pid} for p in panes]
+
+
+def _wezterm_gui():
+    """The pid of the WezTerm GUI the `wezterm cli` calls here reach: with two
+    running, the first `pgrep` answer could be the other one, and the window
+    raised after a spawn was not the one the tab went into."""
+    return desktop.gui_pid() or _pid_of_command("wezterm-gui")
 
 
 def _pid_of_command(name):
@@ -475,7 +482,7 @@ def open_tab(argv, cwd=None):
     caller's, so nothing of the server's leaks into it.
     """
     ran = []
-    gui = _pid_of_command("wezterm-gui")
+    gui = _wezterm_gui()
     if not gui:
         cmd = ["wezterm", "start"] + (["--cwd", cwd] if cwd else []) + ["--"] + argv
         # Started from the server, the window would share its cgroup and be

@@ -61,6 +61,9 @@ class Restore(unittest.TestCase):
     def failed(self):
         return [line for line in self.lines if line.startswith("failed")]
 
+    def moved(self):
+        return [line for line in self.lines if line.startswith("moved")]
+
 
 class TabSpawns(Restore):
     def test_a_tmux_tab_that_did_not_open_is_reported_failed(self):
@@ -78,13 +81,16 @@ class TabSpawns(Restore):
         self.assertEqual(len(self.failed()), 1, self.lines)
         self.assertIn("tmux Kenji", self.failed()[0])
 
-    def test_a_conversation_whose_tab_did_not_open_gets_its_own_tmux_session(self):
+    def test_a_session_whose_tab_did_not_open_gets_its_own_tmux_session(self):
         self.spawn_code = 1
         snap = {"sessions": [REC], "tmux": [], "wezterm": [{"tabs": [{"kind": "claude", "sessionId": "s1"}]}]}
         started = self.run_restore(snap)
         made = [c for c in self.calls if c[:2] == ["tmux", "new-session"]]
         self.assertEqual(len(made), 1, self.calls)
         self.assertEqual(started, 1)
+        # It did come back, so it is no failure on the page.
+        self.assertEqual(self.failed(), [])
+        self.assertEqual(len(self.moved()), 1, self.lines)
 
     def test_a_tab_that_opened_is_still_logged_as_before(self):
         self.unseen = ["Kenji"]
@@ -110,21 +116,23 @@ class NoWindow(Restore):
         self.assertIn("skip    tmux 15: no WezTerm", self.lines)
         self.assertIn("skip    tmux Kenji: no WezTerm", self.lines)
 
-    def test_a_conversation_whose_window_never_came_gets_its_own_tmux_session(self):
+    def test_a_session_whose_window_never_came_gets_its_own_tmux_session(self):
         snap = {"sessions": [REC], "tmux": [], "wezterm": [{"tabs": [{"kind": "claude", "sessionId": "s1"}]}]}
         started = self.run_restore(snap, start=(None, self.WHY))
         made = [c for c in self.calls if c[:2] == ["tmux", "new-session"]]
         self.assertEqual(len(made), 1, self.calls)
         self.assertEqual(started, 1)
+        self.assertEqual(self.failed(), [])
 
     def test_a_window_still_starting_is_not_a_failure(self):
-        """It may yet open, with the conversation in it: starting it a second
+        """It may yet open, with the session in it: starting it a second
         time in tmux would run it twice."""
         snap = {"sessions": [REC], "tmux": [], "wezterm": [{"tabs": [{"kind": "claude", "sessionId": "s1"}]}]}
         started = self.run_restore(snap, start=(None, ""))
         self.assertEqual([c for c in self.calls if c[:2] == ["tmux", "new-session"]], [])
         self.assertEqual(self.failed(), [])
         self.assertEqual(started, 1)
+        self.assertTrue(any("not confirmed" in line for line in self.lines), self.lines)
 
 
 class StartGui(unittest.TestCase):
