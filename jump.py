@@ -140,12 +140,14 @@ import subprocess
 import threading
 import time
 
+import desktop  # noqa: E402
 import scope  # noqa: E402
 
 
 def _run(argv, timeout=4):
     try:
-        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
+                              env=desktop.env_for(argv))
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -481,7 +483,8 @@ def open_tab(argv, cwd=None):
         cmd = scope.wrap(cmd, "wezterm window")
         try:
             subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, start_new_session=True)
+                             stderr=subprocess.DEVNULL, start_new_session=True,
+                             env=desktop.env(socket=False))
         except OSError as e:
             return {"ok": False, "reason": f"wezterm: {e}", "ran": ran}
         ran.append(" ".join(cmd))

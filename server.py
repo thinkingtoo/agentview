@@ -171,7 +171,36 @@ def restorable(live_ids):
     tabs += [t for t in snapshot.unseen_tmux(snapshot.live_peers(), snapshot.tmux_panes(), clients)
              if t not in tabs]
     return {"taken_at": snap["taken_at"],
-            "names": [s["name"] or s["sessionId"][:8] for s in gone] + [f"tmux {t}" for t in tabs]}
+            "names": [s["name"] or s["sessionId"][:8] for s in gone] + [f"tmux {t}" for t in tabs],
+            **restore_run()}
+
+
+_RESTORE = {"proc": None, "lock": threading.Lock()}   # one restore at a time
+RESTORE_MARK = "--- restore "
+
+
+def restore_log():
+    return snapshot.store().parent / "restore.log"
+
+
+def restore_run():
+    """Whether a restore is running now, and what the last one could not open.
+
+    The page used to say "reopening…" from the click until the sessions showed
+    up, and kept saying it after a restore had ended without opening them
+    (2026-12-03). The answer comes from the process and its log instead."""
+    proc = _RESTORE["proc"]
+    running = bool(proc and proc.poll() is None)
+    failed = []
+    try:
+        text = restore_log().read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    last = text.rpartition(RESTORE_MARK)
+    if last[1]:
+        failed = [line[len("failed"):].strip() for line in last[2].splitlines()
+                  if line.startswith("failed ")]
+    return {"running": running, "failed": failed}
 
 
 _TITLES = {}
@@ -761,12 +790,20 @@ class Handler(BaseHTTPRequestHandler):
     def _restore(self, body):
         """Reopen what the last boot left running. In the background: resuming
         goes one session at a time and takes a while, and the page keeps polling."""
-        out = snapshot.store().parent / "restore.log"
+        out = restore_log()
         out.parent.mkdir(parents=True, exist_ok=True)
-        with open(out, "a") as fh:
-            subprocess.Popen([sys.executable, str(HERE / "snapshot.py"), "restore"],
-                             stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             start_new_session=True, cwd=str(HERE))
+        with _RESTORE["lock"]:
+            proc = _RESTORE["proc"]
+            if proc and proc.poll() is None:
+                return self._send(json.dumps({"ok": True, "log": str(out), "running": True}),
+                                  "application/json")
+            with open(out, "a") as fh:
+                fh.write(f"{RESTORE_MARK}{time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                fh.flush()
+                _RESTORE["proc"] = subprocess.Popen(
+                    [sys.executable, str(HERE / "snapshot.py"), "restore"],
+                    stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                    start_new_session=True, cwd=str(HERE))
         self._send(json.dumps({"ok": True, "log": str(out)}), "application/json")
 
     def _revive(self, body):

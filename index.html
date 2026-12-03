@@ -2078,7 +2078,10 @@ document.addEventListener("keydown", e => {
 
 // Sessions the last boot had running that are not running now. The button
 // only exists while there is something to bring back.
-let RESTORING = false;
+// "reopening" lasts while the server says the restore runs, not until the
+// sessions show up: a restore that ended without opening them used to leave
+// the button on "reopening" for good. What it could not open is said.
+let RESTORING = false;   // from the click until the server has answered
 function drawRestore(info) {
   const b = document.getElementById("restore");
   const n = info && info.names ? info.names.length : 0;
@@ -2086,8 +2089,10 @@ function drawRestore(info) {
   if (!n) { RESTORING = false; return; }
   const at = new Date(info.taken_at * 1000);
   const when = at.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
-  b.textContent = RESTORING ? `reopening ${n}…` : `↺ reopen ${n} from ${when}`;
-  b.title = info.names.join(", ");
+  const failed = info.failed || [];
+  if (info.running || RESTORING) b.textContent = `reopening ${n}…`;
+  else b.textContent = `↺ reopen ${n} from ${when}` + (failed.length ? ` · last try: ${failed.length} failed` : "");
+  b.title = info.names.join(", ") + (failed.length && !info.running ? "\n\nLast try:\n" + failed.join("\n") : "");
 }
 document.getElementById("restore").addEventListener("click", async () => {
   if (RESTORING) return;
@@ -2097,7 +2102,7 @@ document.getElementById("restore").addEventListener("click", async () => {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Fleet": "1" },
     body: "{}",
-  }).catch(() => { RESTORING = false; });
+  }).catch(() => {}).finally(() => { RESTORING = false; });
 });
 
 // Conversations this boot had running that have since closed: a tab shut by
