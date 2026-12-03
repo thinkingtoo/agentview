@@ -483,6 +483,29 @@ header button { white-space: nowrap; }
   #pager .dots button.on::after { width:9px; height:9px; opacity:1; outline:2px solid var(--ink); outline-offset:1px; }
 }
 @media (min-width: 601px) { #pager { display:none; } }
+  /* live tickets: what each worker with no pane is on, and the track's ticket board */
+  .lt-now, .lt-board { margin:8px 0 4px; padding:6px 8px; border:1px solid var(--line); border-radius:8px; font-size:12.5px; }
+  .lt-now { background:color-mix(in srgb,var(--busy) 5%,var(--card)); }
+  .lt-h { font-size:10.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--faint); margin:2px 0 3px; }
+  .lt-line { padding:3px 0; border-top:1px dashed var(--line); }
+  .lt-line:nth-child(2) { border-top:0; }
+  .lt-ref { display:inline-block; min-width:2.2em; text-align:center; font-weight:700; font-variant-numeric:tabular-nums;
+    background:color-mix(in srgb,var(--accent) 18%,transparent); color:var(--accent); border-radius:5px; padding:0 4px; margin:0 4px 0 2px; }
+  .lt-ref.none { background:none; color:var(--faint); font-weight:400; }
+  .lt-title { font-weight:600; }
+  .lt-links { margin-left:6px; font-size:11.5px; white-space:nowrap; }
+  .lt-links a, .lt-nums a { color:var(--accent); text-decoration:none; margin-right:5px; }
+  .lt-links a:hover, .lt-nums a:hover { text-decoration:underline; }
+  .lt-meta { display:block; color:var(--faint); font-size:11.5px; margin-left:1.7em; }
+  .lt-kind { font-size:10px; text-transform:uppercase; letter-spacing:.05em; border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+  .lt-kind.bg { color:var(--wait); }
+  .lt-kind.subagent { color:var(--accent); }
+  .lt-board-toggle { all:unset; cursor:pointer; font-size:12px; font-weight:600; color:var(--ink, inherit); }
+  .lt-board-toggle .lt-sum { font-weight:400; color:var(--faint); }
+  .lt-lane { margin-top:6px; }
+  .lt-lane.working .lt-h { color:var(--busy); }
+  .lt-tk { padding:2px 0; }
+  .lt-nums a, .lt-nums span { display:inline-block; font-size:11px; border:1px solid var(--line); border-radius:4px; padding:0 3px; margin:1px; color:var(--faint); }
 </style>
 </head>
 <body>
@@ -991,6 +1014,86 @@ const known = (table, key) => Object.prototype.hasOwnProperty.call(table, key) ?
 const STATE_WORD = { needs: "NEEDS YOU", error: "ERROR", hung: "HUNG", limit: "LIMIT",
                      moving: "MOVING", waiting: "WAITING", idle: "ALL IDLE" };
 
+// ---------------------------------------------------------------- live tickets (ticket live-tickets/01)
+// Which ticket each worker with no pane is on (the boss's background subagents, its `claude --bg`
+// sessions), and the track's tickets in lanes, folded behind one click. The server finds them
+// (live.py); the page only draws. Chosen on the prototype/live-tickets branch: A + C, with links.
+const BOARD_KEY = "agentview.open-boards";
+const OPEN_BOARDS = new Set((() => {
+  try { const v = JSON.parse(localStorage.getItem(BOARD_KEY) || "[]"); return Array.isArray(v) ? v.map(String) : []; }
+  catch { return []; }
+})());
+function saveBoards() {
+  try { localStorage.setItem(BOARD_KEY, JSON.stringify([...OPEN_BOARDS])); } catch { /* kept for the page */ }
+}
+const liveOf = c => Array.isArray(c.track?.live) ? c.track.live : [];
+const boardOf = c => Array.isArray(c.track?.board) ? c.track.board : [];
+const KIND_WORD = { subagent: "subagent", bg: "background" };
+const GITHUB = /^https:\/\/github\.com\//;
+const liveSign = w => signOf("🔨", w.sign === "busy", false, w.sign === "reviewing");
+const ticketNo = ref => esc(String(ref || "").split("/").pop());
+// A ticket's links: its file on GitHub, its page on the sheaf hub (from the laptop, or through the
+// door from elsewhere, as the goal link), and the pull requests it names.
+// The ticket's sheaf page as this browser can open it: on the hub from the laptop, through the door elsewhere.
+const ticketPageOf = l => ON_THE_LAPTOP ? (typeof l.page === "string" && onTheHub(l.page) ? l.page : "")
+  : (typeof l.door === "string" && onTheDoor(l.door) ? l.door : "");
+function ticketLinksOf(l) {
+  if (!l || typeof l !== "object") return "";
+  const out = [];
+  if (typeof l.file === "string" && GITHUB.test(l.file))
+    out.push(`<a href="${esc(l.file)}" target="_blank" rel="noopener" title="the ticket file on GitHub">file ↗</a>`);
+  const page = ticketPageOf(l);
+  if (page)
+    out.push(`<a href="${esc(page)}" target="_blank" rel="noopener" title="the ticket on the sheaf hub">page ↗</a>`);
+  for (const pr of Array.isArray(l.prs) ? l.prs : [])
+    if (pr && Number.isInteger(pr.n) && typeof pr.url === "string" && GITHUB.test(pr.url))
+      out.push(`<a href="${esc(pr.url)}" target="_blank" rel="noopener" title="pull request ${pr.n}">#${pr.n}</a>`);
+  return out.length ? `<span class="lt-links">${out.join(" ")}</span>` : "";
+}
+const liveAge = w => (w.sign === "busy" ? "working now" : w.sign === "reviewing" ? "review running"
+  : Number.isInteger(w.since_min) ? `quiet ${w.since_min} min` : "at rest")
+  + (Number.isInteger(w.age_min) ? ` · started ${w.age_min} min ago` : "");
+// A: "Now", one line per worker, its ticket first.
+function nowOf(c) {
+  const live = liveOf(c);
+  if (!live.length) return "";
+  return `<div class="lt-now"><div class="lt-h">Now · ${live.length}</div>${live.map(w => {
+    const t = w.ticket;
+    const who = w.kind === "subagent" ? `of ${w.of}` : w.name;
+    return `<div class="lt-line">${liveSign(w)} ${t ? `<span class="lt-ref" title="${esc(t.status ? "Status: " + t.status : "no Status")}">${ticketNo(t.ref)}</span>`
+        : `<span class="lt-ref none">no ticket</span>`}
+      <span class="lt-title" title="${esc(w.label)}">${esc(t?.title || w.label || w.name)}</span>${t ? ticketLinksOf(t.links) : ""}
+      <span class="lt-meta"><span class="lt-kind ${esc(w.kind)}">${esc(known(KIND_WORD, w.kind) || w.kind)}</span> ${esc(who)} · ${esc(liveAge(w))}</span></div>`;
+  }).join("")}</div>`;
+}
+// C: the track's tickets in lanes, folded behind "Tickets · N".
+const LANES = [["working", "Working"], ["review", "In review"], ["ready", "Ready"], ["blocked", "Blocked"], ["done", "Done"]];
+function ticketBoardOf(c) {
+  const board = boardOf(c);
+  if (!board.length) return "";
+  const open = OPEN_BOARDS.has(c.project);
+  const count = LANES.map(([k, word]) => [word, board.filter(t => t.lane === k).length]).filter(([, n]) => n)
+    .map(([word, n]) => `${n} ${word.toLowerCase()}`).join(", ");
+  const head = `<button class="lt-board-toggle" aria-expanded="${open}" title="${esc(count)}">${open ? "▾" : "▸"} Tickets · ${board.length}<span class="lt-sum"> · ${esc(count)}</span></button>`;
+  if (!open) return `<div class="lt-board">${head}</div>`;
+  return `<div class="lt-board">${head}${LANES.map(([k, word]) => {
+    const ts = board.filter(t => t.lane === k);
+    if (!ts.length) return "";
+    const short = k === "blocked" || k === "done";
+    return `<div class="lt-lane ${k}"><div class="lt-h">${word} · ${ts.length}</div>${short
+      ? `<div class="lt-nums">${ts.map(t => {
+          const l = t.links || {};
+          const href = ticketPageOf(l) || (typeof l.file === "string" && GITHUB.test(l.file) ? l.file : "");
+          const n = String(t.n).padStart(2, "0");
+          return href ? `<a href="${esc(href)}" target="_blank" rel="noopener" title="${esc(t.title)}">${n}</a>`
+            : `<span title="${esc(t.title)}">${n}</span>`;
+        }).join(" ")}</div>`
+      : ts.map(t => `<div class="lt-tk">${(t.workers || []).map(liveSign).join("")}<span class="lt-ref" title="${esc(t.status ? "Status: " + t.status : "no Status")}">${String(t.n).padStart(2, "0")}</span>
+          <span class="lt-title">${esc(t.title)}</span>${ticketLinksOf(t.links)}</div>`).join("")}</div>`;
+  }).join("")}</div>`;
+}
+// ---------------------------------------------------------------- end live tickets
+
 function column(c) {
   // The state is always the card's second line, never above the name.
   const said = known(STATE_WORD, c.state);
@@ -999,7 +1102,7 @@ function column(c) {
   // Lit up: a column with none of those sessions is only its card.
   const shrunk = LIGHT && !c.sessions.some(t => t.counted === LIGHT);
   return `<section class="ov-col ${shrunk ? "shrunk" : ""}" data-project="${esc(c.project)}">
-    <div class="ov-head st-${st} ${c.pinned ? "pinned" : ""}">${headOf(c, word)}${contextOf(c)}${footOf(c)}${movementOf(c)}${mergedOf(c)}</div>
+    <div class="ov-head st-${st} ${c.pinned ? "pinned" : ""}">${headOf(c, word)}${nowOf(c)}${contextOf(c)}${ticketBoardOf(c)}${footOf(c)}${movementOf(c)}${mergedOf(c)}</div>
     ${c.sessions.map(tile).join("")}
     ${pillsOf(c)}
   </section>`;
@@ -1888,6 +1991,16 @@ document.getElementById("main").addEventListener("click", ev => {
     if (!document.hasFocus()) return;
     finish(true);
   });
+});
+
+// "Tickets · N" on a track's card opens its ticket board, and folds it again.
+document.getElementById("main").addEventListener("click", ev => {
+  const toggle = ev.target.closest(".lt-board-toggle");
+  if (!toggle) return;
+  const project = toggle.closest("section")?.dataset.project;
+  if (OPEN_BOARDS.has(project)) OPEN_BOARDS.delete(project); else OPEN_BOARDS.add(project);
+  saveBoards();
+  if (!busyWithUser()) paint();
 });
 
 // "N of M" on a track's card folds its rows away, and opens them again.
