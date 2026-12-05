@@ -135,7 +135,7 @@ _Avoid_: alarms, busy
 A band across the top of the page for a condition of the whole machine, such as a full disk, or of a provider's whole account, such as its usage limit until it lifts, rather than of one session. It comes from the roster's `banners` and nowhere else: a session or an error that talks about a full disk is not one.
 
 **Guessed command**:
-A command found in the free text of a session's line for the person, quoted or after a `$`, that the person can copy with one click, or run in the session with the **Run button**. It is a guess and is sometimes wrong, and a copy never answers the session.
+A command found in the free text of a session's line for the person, quoted or after a `$`, that the person can copy with one click, or run in the session with the **Run button**. It is a guess and is sometimes wrong, and a copy never answers the session. The commands listed from the words of a **Question** or of a session's own question dialog are found the same way but have a copy button only.
 
 **Run button**:
 The button beside copy that runs a tile's command in its session, from the laptop or the phone: on a permission prompt it answers "1. Yes", on a guessed command it types `! <command>` into the session. Two taps, and every key only after the session's screen was read and shows what is expected.
@@ -159,7 +159,7 @@ The roster's list of every session on the machine, routines and finished session
 _Avoid_: blocks
 
 **Question**:
-What a session put to the person with `boss-ask` (the claude-boss plugin), one file each, open while it has no answer. Shown as its own card in a strip above the columns, with options, free text and "no answer"; not a project card. The click writes the answer file; an answer is a choice, never consent. A read of its file that gives up keeps the card the last poll drew while the file is still there and unanswered.
+What a session put to the person with `boss-ask` (the claude-boss plugin), one file each, open while it has no answer. Shown as its own card in a strip above the columns, with options, free text and "no answer", plus what there is to copy: the asker's open Pastes and the commands written in the question; not a project card. The click writes the answer file; an answer is a choice, never consent. A read of its file that gives up keeps the card the last poll drew while the file is still there and unanswered.
 _Avoid_: prompt, dialog
 
 **Pin (a session)**:

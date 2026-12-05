@@ -18,6 +18,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ask_commands
 import fleet
 import questions
 from test_paste import Case
@@ -75,6 +76,21 @@ class WhatThereIsToCopy(Cards):
     def test_a_command_in_a_long_question_is_still_found(self):
         self.ask(text="The review is long. " * 40 + "Run `git push origin dev`.")
         self.assertEqual(self.card()["commands"], ["git push origin dev"])
+
+    def test_a_bang_line_is_offered_without_the_sentence_around_it(self):
+        self.ask(text="! gcloud auth login\n!  ssh-add ~/.ssh/id_ed25519.\n"
+                      "! gh auth login (choose HTTPS)\n! git push origin dev, then tell me\n"
+                      "! rm -rf ~/.cache/maple/*.\n! git commit --allow-empty + git push")
+        self.assertEqual(self.card()["commands"], ["gcloud auth login", "ssh-add ~/.ssh/id_ed25519"])
+
+    def test_a_command_repeated_in_a_long_line_is_listed_once(self):
+        self.ask(text="Run `git status` now. " * 40)
+        self.assertEqual(self.card()["commands"], ["git status"])
+
+    def test_a_line_padded_with_spaces_costs_little(self):
+        started = time.process_time()
+        self.assertEqual(ask_commands.in_texts(["! a" + " " * 40000 + "b"]), [])
+        self.assertLess(time.process_time() - started, 1)
 
     def test_a_question_with_nothing_to_copy_lists_nothing(self):
         self.ask()

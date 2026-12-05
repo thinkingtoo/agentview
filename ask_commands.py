@@ -370,27 +370,46 @@ LONGEST = 400
 
 
 # A line that opens with Claude Code's `!`: what is after it is the command.
-BANG_LINE = re.compile(r"^\s*! +(\S.*?)\s*$")
+BANG_LINE = re.compile(r"\s*! +(\S.*)")
 SENTENCE_BREAK = re.compile(r"(?<=[.?!]) +(?=[A-Z])")
 MOST = 10
 
 
+def bang_command(said):
+    """What stands after a line's opening `! `, when all of it is one command: judged as after
+    a `$ `, and a program the lists name is enough (`! gcloud auth login`)."""
+    if len(said) > LONGEST:
+        return []
+    prompted = "$ " + said
+    m = DOLLAR_COMMAND.match(prompted)
+    if not m or not COMPLETE.match(prompted, m.end()):
+        return []
+    command = m.group(1).strip()
+    words = command.split()
+    named = len(words) > 1 and words[0] in KNOWN | RUNNERS
+    whole = (not cut_or_broken(command) and "`" not in command
+             and not joins_two_commands(command) and not ends_in_a_stray_mark(command))
+    return [command] if whole and (named or reads_as_prompted(command)) else []
+
+
 def in_texts(texts):
     """The commands in longer words, such as a question and its options: `guess`
-    on each line, a long line sentence by sentence, and a line that opens with
-    `! ` taken whole. A sentence break inside a quote leaves the quote open on
+    on each line, a long line sentence by sentence, and `bang_command` on a line
+    that opens with `! `. A sentence break inside a quote leaves the quote open on
     both sides, so neither side offers it."""
     found = []
     for text in texts:
         for line in text.split("\n"):
-            bang = BANG_LINE.match(line)
+            # Stripped first: a lazy match before trailing space costs the square of a run of it.
+            bang = BANG_LINE.match(line.rstrip())
             if bang:
-                said = bang.group(1)
-                hits = [said] if reads_as_command(said) and not cut_or_broken(said) else []
+                hits = bang_command(bang.group(1))
             else:
                 parts = SENTENCE_BREAK.split(line) if len(line) > LONGEST else [line]
                 hits = [command for part in parts for command in guess(part)]
-            found += [command for command in hits if command not in found]
+            for command in hits:
+                if command not in found:
+                    found.append(command)
     return found[:MOST]
 
 
