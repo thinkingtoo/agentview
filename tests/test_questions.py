@@ -55,6 +55,43 @@ class Cards(Case):
         return json.loads((self.root / "maple" / f"{qid}.answer.json").read_text())
 
 
+class WhatThereIsToCopy(Cards):
+    def card(self):
+        return self.roster()["questions"][0]
+
+    def test_the_askers_pastes_are_on_the_card_and_nobody_elses(self):
+        mine = self.make("restart maple", "sudo systemctl restart maple", session="a")
+        self.make("not this one", "echo other", session="b")
+        self.ask()
+        self.assertEqual([p["id"] for p in self.card()["pastes"]], [mine])
+
+    def test_commands_written_in_the_question_or_an_option_are_listed_once(self):
+        self.ask(text="Two steps.\n! sudo systemctl restart maple\nThen run `git push origin dev`.",
+                 options=[{"label": "Done", "description": "after `git push origin dev` and $ ./deploy.sh"},
+                          {"label": "No"}])
+        self.assertEqual(self.card()["commands"],
+                         ["sudo systemctl restart maple", "git push origin dev", "./deploy.sh"])
+
+    def test_a_command_in_a_long_question_is_still_found(self):
+        self.ask(text="The review is long. " * 40 + "Run `git push origin dev`.")
+        self.assertEqual(self.card()["commands"], ["git push origin dev"])
+
+    def test_a_question_with_nothing_to_copy_lists_nothing(self):
+        self.ask()
+        self.assertEqual((self.card()["commands"], self.card()["pastes"]), ([], []))
+
+
+class AnOpenDialog(Cards):
+    def test_the_tile_lists_the_commands_written_in_it(self):
+        self.fake._sessions = [minimal(id="a", name="Ilse", cwd="/home/alice/Projects/maple", status="waiting",
+                                      asking={"kind": "question", "questions": [{
+                                          "question": "Run this first:\n! sudo systemctl restart maple",
+                                          "options": [{"label": "Done", "description": "then `git push origin dev`"}]}]})]
+        tiles = [s for c in self.roster()["columns"] for s in c["sessions"]]
+        self.assertEqual(tiles[0]["stuck"]["context"]["commands"],
+                         ["sudo systemctl restart maple", "git push origin dev"])
+
+
 class OnThePage(Cards):
     def test_a_stalled_read_keeps_the_open_card_it_had(self):
         # headless-workers 27: a read that gives up (None) is not an answered or withdrawn question.
@@ -114,7 +151,8 @@ class OnThePage(Cards):
                                   "text": "Ship it today?", "multi": False,
                                   "options": [{"label": "Yes", "description": "ships at noon",
                                                "recommended": False},
-                                              {"label": "No", "description": "", "recommended": True}]})
+                                              {"label": "No", "description": "", "recommended": True}],
+                                  "commands": [], "pastes": []})
 
     def test_recommended_is_only_what_the_asker_set(self):
         self.ask(options=[{"label": "Yes (Recommended)"}, {"label": "No", "recommended": "yes"}])

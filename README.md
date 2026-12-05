@@ -1791,6 +1791,12 @@ The files are in `<claude config>/pm/questions/<track>/`:
 | `<id>.read` | `boss-ask --wait` | empty: the answer has been read |
 | `<id>.withdrawn` | `boss-ask --withdraw` | the question file, renamed: the card goes |
 
+The card also holds what there is to copy: the open
+[Pastes](#pastes) of the session that asked, and the commands written in the
+question or an option (in quotes or backticks, after `$ `, or on a line that
+opens with `! `, which is not copied), each with its own copy button. A
+session's own question dialog lists its commands the same way on the tile.
+
 A question is open while it has no answer file. The answer is put in place
 whole and once: the first click wins. It is written under an exclusive `flock`
 on `<track>/.lock`, which `boss-ask` holds while it withdraws. An option is marked recommended only when

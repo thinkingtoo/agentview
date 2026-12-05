@@ -10,6 +10,10 @@ from pathlib import Path
 HTML = (Path(__file__).resolve().parent.parent / "index.html").read_text(encoding="utf-8")
 
 
+def esc_line():
+    return re.search(r"^const esc = .*\n", HTML, re.M).group(0)
+
+
 def lifted():
     esc = re.search(r"^const esc = .*\n", HTML, re.M).group(0)
     ask_key = re.search(r"^const askKey = .*\n", HTML, re.M).group(0)
@@ -85,6 +89,27 @@ class WhatAClickSends(unittest.TestCase):
                          {**self.BASE, "no_answer": True, "text": "later"})
 
 
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class WhatTheCardOffersToCopy(unittest.TestCase):
+    def extras(self, **over):
+        lifts = "".join(re.search(rf"^function {n}\(.*?^}}\n", HTML, re.S | re.M).group(0)
+                        for n in ("pastesBox", "askExtras", "commandRows"))
+        script = (esc_line() + "const askKey = q => q.id;\n" + "const PASTE_OPEN = new Map(), PASTE_DOTS = '', PASTE_COPIED = {id: ''};\n"
+                  "const ASK_COPIED = {id: '', until: 0, ok: true};\n" + lifts
+                  + f"console.log(JSON.stringify(askExtras({json.dumps({**Q, **over})})));")
+        return json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True,
+                                         check=True, timeout=30).stdout)
+
+    def test_each_command_and_paste_has_its_own_copy_button(self):
+        got = self.extras(commands=["git push <x>"],
+                          pastes=[{"id": "abc", "title": "restart maple", "first": "sudo", "secret": False}])
+        for part in ("git push &lt;x&gt;", 'class="qcopy" data-i="0"', "restart maple", 'class="pcopy"'):
+            self.assertIn(part, got)
+
+    def test_nothing_to_copy_draws_nothing(self):
+        self.assertEqual(self.extras(), "")
+
+
 # A stand-in for the strip: enough of a parent to see which cards drawQuestions moves (a moved
 # node loses the caret in a browser).
 STRIP = """
@@ -95,7 +120,7 @@ const moved = [], box = { children: [], insertBefore(el, ref) {
 } };
 const card = key => ({ dataset: { ask: key }, remove() { box.children.splice(box.children.indexOf(this), 1); } });
 const document = { getElementById: () => box, createElement: () => ({ ...card(), dataset: {} }) };
-const askKey = q => q.id, questionCard = () => "";
+const askKey = q => q.id, questionCard = () => "", fillExtras = () => {};
 """
 
 

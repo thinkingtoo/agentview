@@ -816,7 +816,20 @@ def roster(providers=None, *, rows=None, answered=None, now=None,
             # on the machine: they stay until ticked done (`paste.py`).
             "pastes": pastes, "kept": kept,
             # The open questions of `boss-ask`: a card each, answered on the page.
-            "questions": [{k: v for k, v in q.items() if k != "sid"} for q in asked]}
+            "questions": [card_of(q, everyone, kept) for q in asked]}
+
+
+def card_of(question, everyone, kept):
+    """A question as the page draws it, with what there is to copy beside it:
+    the commands written in its words, and the Pastes its asker left, wherever
+    they sit (on a row, or kept for a session with no card)."""
+    sid = question["sid"]
+    left = [p for holder in [s for s in everyone if s["id"] == sid]
+            + [k for k in kept if k["session"] == sid] for p in holder["pastes"]]
+    words = [question["text"]] + [w for o in question["options"] for w in (o["label"], o["description"])]
+    return {**{k: v for k, v in question.items() if k != "sid"},
+            "commands": ask_commands.in_texts(words),
+            "pastes": list({p["id"]: p for p in left}.values())}
 
 
 def place_pastes(everyone, found):
@@ -1323,8 +1336,13 @@ def needs_of(m):
     """
     asking = m["asking"]
     if asking and asking["kind"] == "question":
-        return {"kind": "needs", "source": "question", "reason": "Question",
-                "context": {"questions": asking["questions"]}}
+        context = {"questions": asking["questions"]}
+        words = [word for q in asking["questions"] for word in
+                 [q["question"]] + [x for o in q["options"] for x in (o["label"], o["description"])]]
+        commands = ask_commands.in_texts(words)
+        if commands:
+            context["commands"] = commands
+        return {"kind": "needs", "source": "question", "reason": "Question", "context": context}
     if asking and asking["kind"] == "permission":
         return {"kind": "needs", "source": "permission", "reason": "Permission prompt",
                 "context": {"tool": asking["tool"], "command": asking["command"],

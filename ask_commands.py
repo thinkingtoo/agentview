@@ -369,6 +369,31 @@ SHELL_PREFIX = re.compile(r"^!\s+")
 LONGEST = 400
 
 
+# A line that opens with Claude Code's `!`: what is after it is the command.
+BANG_LINE = re.compile(r"^\s*! +(\S.*?)\s*$")
+SENTENCE_BREAK = re.compile(r"(?<=[.?!]) +(?=[A-Z])")
+MOST = 10
+
+
+def in_texts(texts):
+    """The commands in longer words, such as a question and its options: `guess`
+    on each line, a long line sentence by sentence, and a line that opens with
+    `! ` taken whole. A sentence break inside a quote leaves the quote open on
+    both sides, so neither side offers it."""
+    found = []
+    for text in texts:
+        for line in text.split("\n"):
+            bang = BANG_LINE.match(line)
+            if bang:
+                said = bang.group(1)
+                hits = [said] if reads_as_command(said) and not cut_or_broken(said) else []
+            else:
+                parts = SENTENCE_BREAK.split(line) if len(line) > LONGEST else [line]
+                hits = [command for part in parts for command in guess(part)]
+            found += [command for command in hits if command not in found]
+    return found[:MOST]
+
+
 def guess(text):
     """The commands in `text`, in the order they were written, each once."""
     if len(text) > LONGEST:
