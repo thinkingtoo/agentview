@@ -1232,7 +1232,9 @@ class ClaudeProvider(Provider):
 
     def live(self):
         cfg = self.cfg or claude_dir()
-        recs = [rec for rec in registry.live(cfg, self.proc) if not is_helper(rec, cfg)]
+        # A `codex-*.json` record is a Codex session's: that provider's row, not a second one here.
+        recs = [rec for rec in registry.live(cfg, self.proc)
+                if rec.get("kind") != "codex" and not is_helper(rec, cfg)]
         # Who is attached to a background session is read once for the poll.
         running = None
         if any(rec.get("kind") == "bg" for rec in recs):
@@ -1245,7 +1247,7 @@ class ClaudeProvider(Provider):
     def find(self, session_id):
         cfg = self.cfg or claude_dir()
         rec = registry.by_sid(session_id, cfg, self.proc)
-        if rec and registry.is_live(rec, self.proc):
+        if rec and rec.get("kind") != "codex" and registry.is_live(rec, self.proc):
             rivals = _rivals(rec, registry.live(cfg, self.proc)) if rec.get("kind") == "bg" else ()
             return session(rec, cfg, light=True, proc=self.proc, rivals=rivals)
         return None

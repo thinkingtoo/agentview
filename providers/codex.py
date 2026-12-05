@@ -38,8 +38,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from providers import base, minutes, procs
-from providers.base import Provider, Tailed, jsonl_lines
+from providers import base, minutes, procs, registry
+from providers.base import Provider, Tailed, jsonl_lines, on_a_terminal
 
 # `source` in the thread table, said the page's way. `exec` is `codex exec`,
 # a one-shot like `claude -p`; a review subagent is the JSON-ish third one.
@@ -423,9 +423,28 @@ def _source(value):
     return value if isinstance(value, str) else ""
 
 
+def _parent(value):
+    """The parent of a thread Codex started for itself, "" when it names none
+    (the approval reviewer), or None for a thread that is a session or a run.
+    Such a thread's `source` is `{"subagent": {...}}`, an object under the key;
+    `{"subagent": "review"}` is a run and is read by `_source`."""
+    if isinstance(value, str) and value.startswith("{"):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    inner = value.get("subagent") if isinstance(value, dict) else None
+    if not isinstance(inner, dict):
+        return None
+    spawn = inner.get("thread_spawn")
+    parent = spawn.get("parent_thread_id") if isinstance(spawn, dict) else None
+    return parent if isinstance(parent, str) else ""
+
+
 def _blank():
     return {**minutes.blank_counts(), "status": "", "statusAt": 0,
             "said": "", "prompt": "", "cwd": "", "startedAt": 0, "source": "",
+            "parent": None, "met": False,
             "failure": None, "policy": "", "calls": {}, "review": False}
 
 
@@ -442,6 +461,8 @@ def _absorb(state, text):
         if not isinstance(payload, dict):
             continue
         if kind == "session_meta":
+            if not state["met"]:      # the first is the thread's own
+                state["met"], state["parent"] = True, _parent(payload.get("source"))
             state["cwd"] = payload.get("cwd") or state["cwd"]
             state["source"] = _source(payload.get("source")) or state["source"]
             state["startedAt"] = _ms(rec.get("timestamp")) or state["startedAt"]
@@ -481,13 +502,34 @@ def _thread_id(name):
     return stem[-36:] if len(stem) > 36 and stem.startswith("rollout-") else ""
 
 
+def _sessions(threads):
+    """The threads that are sessions or runs. What a thread Codex started for
+    itself wrote, and an approval it is waiting for, are its session's: nobody
+    else would show them. One whose session is gone is left out."""
+    by_id = {t["id"]: t for t in threads}
+    for t in threads:
+        top, seen = t, set()
+        while top and top["parent"] is not None and top["id"] not in seen:
+            seen.add(top["id"])
+            top = by_id.get(top["parent"])
+        if top is t or not top or top["parent"] is not None:
+            continue
+        quiet = [q for q in (top.get("subQuiet"), t["quietFor"]) if q is not None]
+        top["subQuiet"] = min(quiet) if quiet else None
+        top["writes"] = minutes.added([top["writes"], t["writes"]])
+        if t.get("asking") and not top.get("asking"):
+            top.update(asking=t["asking"], status="waiting", updatedAt=t["updatedAt"])
+    return [t for t in threads if t.pop("parent") is None]
+
+
 class CodexProvider(Provider):
     name = "codex"
     capabilities = frozenset({"jump", "branch"})
 
-    def __init__(self, home=None, proc="/proc"):
+    def __init__(self, home=None, proc="/proc", cfg=None):
         self.home = Path(home) if home else Path.home() / ".codex"
         self.proc = Path(proc)
+        self.cfg = cfg         # Claude Code's folder, where the session-names hook records us
         # A big rollout's first sight reads only its tail: the minutes before it are not known.
         self.tail = Tailed(_blank, _absorb, lambda state, path: minutes.cold_counts(state))
         self.done_tail = Tailed(_blank_done, _absorb_done)
@@ -668,6 +710,8 @@ class CodexProvider(Provider):
                 out["task"] = task
         if held:
             out["pid"] = held[0]
+        parent = _parent(row.get("source"))
+        out["parent"] = state["parent"] if parent is None else parent
         return out
 
     def _limit(self):
@@ -720,16 +764,44 @@ class CodexProvider(Provider):
         # be somebody's after all, so it is shown -- without a pid.
         wanted = [tid for tid in locks if tid in held or denied]
         rows = self._rows(wanted)
-        return [self._session(tid, held.get(tid), rows.get(tid))
-                for tid in wanted]
+        return self._named(_sessions([self._session(tid, held.get(tid), rows.get(tid))
+                                      for tid in wanted]))
+
+    def _named(self, sessions):
+        """What the session-names hook knows: each session's name and, for one
+        held by Codex's app-server, the terminal client that shows it."""
+        found = {}
+        for rec in registry.records(self.cfg):
+            sid = rec.get("sessionId")
+            if rec.get("kind") != "codex" or not isinstance(sid, str):
+                continue
+            live = registry.is_live(rec, self.proc)
+            if live or sid not in found:
+                found[sid] = (rec, live)
+        for s in sessions:
+            rec, live = found.get(s["id"], ({}, False))
+            if isinstance(rec.get("name"), str):
+                s["name"] = rec["name"]
+            client = rec.get("clientPid")
+            if live and isinstance(client, int):
+                s["client"] = client
+                s["canJump"] = on_a_terminal(client, self.proc)
+        return sessions
 
     def find(self, session_id):
         for s in self.live():
             if s["id"] == session_id:
                 if s.get("pid"):
-                    s["tmux"] = self._tmux_target(s["pid"])
+                    s["tmux"] = self._tmux_target(s.get("client") or s["pid"])
                 return s
         return None
+
+    def jump(self, session):
+        """A session with a terminal client is raised there; every other is the core's pane search."""
+        if not session.get("client"):
+            return None
+        import jump
+        return jump.jump(session["client"], session.get("tmux") or "")
 
     def _tmux_target(self, pid):
         """`session:@window.%pane` for a process inside tmux, else ''.

@@ -940,6 +940,15 @@ invented. The `/proc` walk costs ~26 ms on this machine and happens once per
 new lock, not once per poll: a holder is remembered and re-checked with one
 `readlink`, and an orphaned lock is remembered too.
 
+Not every live thread is a session. The ones Codex starts for itself, an
+approval reviewer or a spawned subagent, say so in their `source`
+(`{"subagent": {...}}`) and get no row. A spawned subagent's writes, and an
+approval it waits for, count as its session's; one whose session is gone is not
+shown. The `codex-<pid>-<id>.json` record the session-names hook writes gives a
+row its name and, for a session held by Codex's app-server (which has no
+terminal), the terminal client a click raises. Claude's provider skips those
+records.
+
 Codex knows busy from idle and nothing about waiting, so it declares neither
 `waiting` nor `status`, and no Codex row is ever `waiting` on its own. One
 thing rings all the same: a Codex row that turns Needs you, an escalated

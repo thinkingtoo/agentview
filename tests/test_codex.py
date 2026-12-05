@@ -15,11 +15,13 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import fleet
 from providers import base
 from providers import codex
+from providers.claude import ClaudeProvider
 from providers.codex import CodexProvider
 import test_columns
 
@@ -90,15 +92,25 @@ class Home:
         os.symlink(self.rollout(tid, [], "a"), d / "fd" / str(fd))
         os.symlink(self.codex / "thread-writer-locks" / f"{tid}.lock", d / "fd" / "41")
 
-    def stat(self, pid, parent, start=1000):
+    def stat(self, pid, parent, start=1000, tty=0):
         """The `stat` line of a process: who its parent is and when it started."""
         folder = self.proc / str(pid)
         folder.mkdir(exist_ok=True)
         (folder / "stat").write_text(
-            f"{pid} (codex) S {parent} 1 1 0 -1 4194304 1 0 0 0 5 0 0 0 20 0 1 0 {start} 0 0\n")
+            f"{pid} (codex) S {parent} 1 1 {tty} -1 4194304 1 0 0 0 5 0 0 0 20 0 1 0 {start} 0 0\n")
+
+    def peer(self, pid, tid=TID, name="Reem", client=None):
+        """The record the session-names hook writes for a Codex session, in Claude Code's folder."""
+        sessions = self.root / ".claude" / "sessions"
+        sessions.mkdir(parents=True, exist_ok=True)
+        got = {"pid": pid, "procStart": "1000", "sessionId": tid, "cwd": "/home/alice/Projects/maple",
+               "name": name, "kind": "codex", "entrypoint": "codex"}
+        if client:
+            got.update(clientPid=client, clientStart="1000")
+        (sessions / f"codex-{pid}-{tid}.json").write_text(json.dumps(got))
 
     def provider(self):
-        return CodexProvider(home=self.codex, proc=self.proc)
+        return CodexProvider(home=self.codex, proc=self.proc, cfg=self.root / ".claude")
 
 
 class Liveness(unittest.TestCase):
@@ -1025,6 +1037,110 @@ class Tiles(test_columns.Base):
         got = self.tile(done(message=LIMIT % "2:35 PM", codex_error_info="usage_limit_exceeded"),
                         rec(T3, "event_msg", type="task_started"))
         self.assertIsNone(got["stuck"])
+
+
+CHILD = "01a0c8bb-0000-7000-8000-000000000001"
+GRANDCHILD = "01a0c8bb-0000-7000-8000-000000000002"
+
+
+def spawned(parent):
+    return {"subagent": {"thread_spawn": {"parent_thread_id": parent, "depth": 1}}}
+
+
+GUARDIAN = {"subagent": {"other": "guardian"}}
+
+
+class InternalThreads(unittest.TestCase):
+    """The threads Codex starts for itself (an approval reviewer, a spawned
+    subagent) hold rollouts and locks like a session, and are none."""
+
+    def setUp(self):
+        self.home = Home()
+        self.addCleanup(shutil.rmtree, self.home.root, True)
+
+    def thread(self, tid, source, *records, pid=4242, fd=48):
+        as_text = source if isinstance(source, str) else json.dumps(source)
+        self.home.thread(tid, source=as_text)
+        self.home.rollout(tid, [rec(T0, "session_meta", id=tid, cwd="/home/alice/Projects/maple",
+                                    source=source), *records], mode="w")
+        self.home.lock(tid)
+        self.home.holder(pid, tid, fd=fd)
+        os.remove(self.home.proc / str(pid) / "fd" / "41")
+
+    def live(self):
+        return self.home.provider().live()
+
+    def test_a_guardian_and_a_spawned_subagent_are_not_sessions(self):
+        self.thread(TID, "vscode")
+        self.thread(CHILD, GUARDIAN, fd=49)
+        self.thread(GRANDCHILD, spawned(TID), fd=50)
+        self.assertEqual([s["id"] for s in self.live()], [TID])
+
+    def test_a_subagent_whose_parent_is_gone_is_not_a_session_either(self):
+        self.thread(CHILD, spawned(TID))
+        self.assertEqual(self.live(), [])
+
+    def test_a_subagent_s_writes_are_its_session_s(self):
+        self.thread(TID, "vscode")
+        self.thread(CHILD, spawned(TID), fd=49)
+        self.thread(GRANDCHILD, spawned(CHILD), rec(T1, "event_msg", type="task_started"), fd=50)
+        provider = self.home.provider()
+        provider.clock = lambda: 1790074160.0
+        old, new = 1790074160.0 - 1800, 1790074160.0 - 120
+        for tid, at in ((TID, old), (CHILD, old), (GRANDCHILD, new)):
+            os.utime(self.home.rollout(tid, [], "a"), (at, at))
+        (s,) = provider.live()
+        self.assertAlmostEqual(s["subQuiet"], 2.0)
+        self.assertAlmostEqual(s["quietFor"], 30.0)
+        self.assertEqual(sum(s["writes"]), 4)       # its meta, two more metas, one task_started
+
+    def test_a_subagent_waiting_for_approval_makes_its_session_wait(self):
+        self.thread(TID, "vscode")
+        self.thread(CHILD, spawned(TID), rec(T0, "event_msg", type="task_started"), policy(T0, "on-request"),
+                    call(T1, "c1", cmd="git push origin dev", escalate=True), fd=49)
+        (s,) = self.live()
+        self.assertEqual((s["id"], s["status"], s["asking"]["command"], s["updatedAt"]),
+                         (TID, "waiting", "git push origin dev", 1790074140000))
+
+
+class Names(unittest.TestCase):
+    def setUp(self):
+        self.home = Home()
+        self.addCleanup(shutil.rmtree, self.home.root, True)
+        self.home.thread(source="vscode")
+        self.home.lock()
+        self.home.holder(4242)
+        self.home.stat(4242, 1)
+
+    def only(self):
+        (s,) = self.home.provider().live()
+        return s
+
+    def test_the_name_in_the_session_s_record_is_its_name(self):
+        self.home.peer(4242)
+        self.assertEqual((self.only()["name"], self.only()["pid"]), ("Reem", 4242))
+
+    def test_the_terminal_that_owns_the_session_is_where_a_jump_goes(self):
+        # The app-server holds the rollout and has no terminal; its client has one.
+        self.home.stat(5151, 1, tty=136 << 8 | 7)
+        self.home.peer(4242, client=5151)
+        provider = self.home.provider()
+        (s,) = provider.live()
+        self.assertEqual((s["canJump"], s["pid"]), (True, 4242))     # runs still fold by the holder
+        with mock.patch("jump.jump", return_value={"ok": True}) as jumped:
+            self.assertEqual(fleet.jump_to(provider, provider.find(TID)), {"ok": True})
+        self.assertEqual(jumped.call_args.args[0], 5151)
+
+    def test_a_terminal_that_has_gone_leaves_the_name_and_no_jump_to_it(self):
+        self.home.peer(4242, client=5151)
+        s = self.only()
+        self.assertEqual((s["name"], s.get("client"), s.get("canJump")), ("Reem", None, None))
+
+    def test_claude_s_provider_does_not_list_a_codex_record(self):
+        self.home.peer(4242)
+        claude = ClaudeProvider(cfg=self.home.root / ".claude", proc=self.home.proc)
+        self.assertEqual(claude.live(), [])
+        self.assertIsNone(claude.find(TID))
 
 
 if __name__ == "__main__":
