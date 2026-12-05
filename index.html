@@ -310,6 +310,9 @@
          border:1px solid color-mix(in srgb,var(--wait) 55%,transparent); border-radius:8px; }
   .ask .from { color:var(--faint); font-size:12px; }
   .ask .qtext { white-space:pre-wrap; overflow-wrap:anywhere; max-height:16em; overflow:auto; }
+  .ask .extras:empty { display:none; }
+  .ask .qcmd { display:flex; align-items:flex-start; gap:8px; margin:3px 0; }
+  .ask .qcmd code { flex:1; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
   .ask .opts { display:flex; flex-direction:column; gap:4px; }
   .ask .opt { text-align:left; white-space:normal; overflow-wrap:anywhere; }
   .ask .opt .why-opt { color:var(--dim); font-size:12px; }
@@ -1465,7 +1468,8 @@ function stuckBox(t) {
     body = (c.questions || []).map(q => `<div>
       <div class="qtext">${q.header ? `<span class="qh">${esc(q.header)}${q.multi ? " · several" : ""}</span>` : ""}${esc(q.question)}</div>
       <ul>${(q.options || []).map(o => `<li><span class="ol">${esc(o.label)}</span>${o.description ? `<span class="od"> — ${esc(o.description)}</span>` : ""}</li>`).join("")}</ul>
-    </div>`).join("");
+    </div>`).join("") + (c.commands || []).filter(command => !(t.guessedCommands || []).includes(command))
+      .map(command => `<div class="cmd"><code>${esc(command)}</code><button type="button" class="copy" data-sid="${esc(t.key)}" data-text="${esc(command)}" title="${esc(COPY_TITLE)}">copy</button></div>`).join("");
   } else if (s.source === "permission") {
     const what = c.command || c.target;
     body = `<div class="cmd"><span class="tool">${esc(c.tool || "a tool")}</span>${c.copy ? runButton(t, "", RUN_ALLOW, c.command || "") : ""}${what ? `<code>${esc(what)}</code>` : ""}</div>`;
@@ -1616,6 +1620,14 @@ document.getElementById("main").addEventListener("click", async ev => {
   // copied is what the server sent, character for character.
   const sent = COLUMNS.flatMap(c => c.sessions).find(x => x.key === button.dataset.sid);
   const i = button.dataset.i || "";
+  // A command written in an open question: only one the roster still lists.
+  const asked = button.dataset.text;
+  if (asked !== undefined) {
+    if (!(sent?.stuck?.context?.commands || []).includes(asked)) return;
+    button.textContent = (await copyText(asked)) ? "copied" : "not copied";
+    setTimeout(() => { if (button.isConnected) button.textContent = "copy"; }, 1500);
+    return;
+  }
   const command = i !== "" ? (sent?.guessedCommands || [])[Number(i)]
                            : (sent?.stuck?.context?.copy ? sent.stuck.context.command : "");
   if (typeof command !== "string" || !command) return;
@@ -1666,7 +1678,7 @@ function pastePost(path, id) {
 
 // Before the tile's own click below, and it stops there: a click on a Paste is
 // not a click on the tile, so it neither jumps nor marks it seen.
-document.getElementById("main").addEventListener("click", async ev => {
+async function pasteClick(ev) {
   const row = ev.target.closest(".paste");
   if (!row) return;
   ev.stopImmediatePropagation();
@@ -1695,7 +1707,8 @@ document.getElementById("main").addEventListener("click", async ev => {
     try { await pastePost("/api/paste_done", id); } catch (e) { /* the next poll says what is there */ }
     return load();
   }
-});
+}
+for (const id of ["main", "asks"]) document.getElementById(id).addEventListener("click", pasteClick);
 
 // A session's question (`boss-ask`): a click on an option answers, or ticks it when several may be
 // chosen; typed text goes with it; "no answer" says the person will not choose. Every word is text
@@ -1706,10 +1719,33 @@ function questionCard(q) {
     + (o.recommended === true ? ` <span class="rec">recommended</span>` : "")
     + (o.description ? `<div class="why-opt">${esc(o.description)}</div>` : "") + `</button>`).join("");
   return `<div class="from">${esc(q.asker || "a session")} asks · ${esc(q.track)} · ${esc(q.id)}</div>`
-    + `<div class="qtext">${esc(q.text)}</div><div class="opts">${options}</div>`
+    + `<div class="qtext">${esc(q.text)}</div><div class="extras"></div><div class="opts">${options}</div>`
     + `<textarea rows="2" maxlength="4000" aria-label="your answer in words" placeholder="in your own words…"></textarea>`
     + `<div class="acts"><button type="button" data-act="send">send</button>`
     + `<button type="button" data-act="none">no answer</button><span class="note" role="status"></span></div>`;
+}
+
+// What there is to copy for a question, between its words and its options: the Pastes its asker
+// left and the commands written in it. Drawn apart from the card, which is kept: a Paste can
+// arrive after the question, and a repaint of the whole card would take the words being typed.
+let ASK_COPIED = { id: "", until: 0, ok: true };
+
+function commandRows(q) {
+  return (q.commands || []).map((command, i) => {
+    const now = ASK_COPIED.id === `${askKey(q)}|${command}` && Date.now() < ASK_COPIED.until;
+    return `<div class="qcmd"><code>${esc(command)}</code>`
+      + `<button type="button" class="qcopy" data-i="${i}">${now ? (ASK_COPIED.ok ? "copied" : "not copied") : "copy"}</button></div>`;
+  }).join("");
+}
+
+function askExtras(q) {
+  return pastesBox(q) + commandRows(q);
+}
+
+function fillExtras(el, q) {
+  const box = el.querySelector(".extras");
+  const html = askExtras(q);
+  if (box && box.dataset.drawn !== html) { box.innerHTML = html; box.dataset.drawn = html; }
 }
 
 // What a click on a card posts, or null when there is nothing to send. `picked` is the ticked options.
@@ -1748,6 +1784,7 @@ function drawQuestions() {
       el.dataset.ask = key;
       el.innerHTML = questionCard(q);
     }
+    fillExtras(el, q);
     if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null);
   });
 }
@@ -1762,6 +1799,17 @@ document.getElementById("asks").addEventListener("click", async ev => {
   const card = button?.closest(".ask");
   const q = card && QUESTIONS.find(x => askKey(x) === card.dataset.ask);
   if (!q) return;
+  if (button.classList.contains("qcopy")) {
+    const command = (q.commands || [])[Number(button.dataset.i)];
+    if (!command) return;
+    const ok = await copyText(command);
+    ASK_COPIED = { id: `${askKey(q)}|${command}`, until: Date.now() + 1500, ok };
+    button.textContent = ok ? "copied" : "not copied";
+    setTimeout(() => { if (button.isConnected) button.textContent = "copy"; }, 1500);
+    return;
+  }
+  // Only an option, "send" or "no answer" answers; any other button on the card is not one.
+  if (button.dataset.opt === undefined && !button.dataset.act) return;
   if (q.multi && button.dataset.opt !== undefined) {
     button.setAttribute("aria-pressed", button.getAttribute("aria-pressed") === "true" ? "false" : "true");
     return;
