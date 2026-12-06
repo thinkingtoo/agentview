@@ -334,13 +334,22 @@ def tick():
         if not got:
             return
         recover()
-        every = [i.key for i in deskfile.items()]
-        for k in dict.fromkeys(i.key for i in reversed(deskfile.items()) if i.ticked):     # oldest first: the newest is on top
+        # A merged item stays ticked, so most ticked items are finished. One read of the page and the log
+        # per tick settles which ones `press` would leave anyway; reading both per item starved the server.
+        on_page = deskfile.items()
+        every = [i.key for i in on_page]
+        last = {}
+        for rec in desk.history():
+            if rec["event"] in desk.PRESSED:
+                last[rec["key"]] = rec["event"]
+        for k in dict.fromkeys(i.key for i in reversed(on_page) if i.ticked):     # oldest first: the newest is on top
             if every.count(k) > 1:                              # which of two is meant? press neither
                 if k not in _warned:
                     _warned.add(k)
                     log.error("desk-press", ValueError("two items with one key"), key=k)
                 continue
+            if last.get(k) in ("pressing", "installed" if k.startswith("install:") else "merged"):
+                continue                                        # what `press` checks again under the lock
             (deskinstall.press if k.startswith("install:") else press)(k)
 
 
