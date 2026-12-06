@@ -37,7 +37,7 @@ TEXT_MAX = 300
 LOG = "merge-desk.log"
 FLOOR = ".merge-desk.floor"
 STATUS = ("ready", "pressing", "merged", "installed", "refused", "withdrawn")
-PRESSED = STATUS[:-1]           # what `deskwatch.last_event` looks at: a withdrawal is not one
+PRESSED = STATUS[:-1]           # what `deskwatch.last_event` and `deskwatch.tick` look at: a withdrawal is not one
 MAX_LOG = 2 * 1024 * 1024       # bytes: past this the log is rotated, so a poll never reads more
 
 

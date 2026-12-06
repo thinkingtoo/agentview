@@ -262,6 +262,15 @@ class FinishedItems(Case):
         self.assertEqual(self.reads_in_one_tick(), one)
         self.assertEqual(self.calls(), [])                  # nothing finished is pressed again
 
+    def test_a_finished_item_handed_over_again_is_pressed(self):
+        self.finish(1, 3)
+        self.pr(2, head=SHA2)
+        self.hand_over(2, SHA2)                             # a new commit after the merge: `ready` again
+        self.tick_box(2)
+        deskwatch.tick()
+        self.assertEqual([c["args"][2] for c in self.merge_calls()], ["2"])
+        self.assertEqual(self.merge_calls()[0]["args"][-1], SHA2)
+
 
 DEPLOY_YML = "name: deploy\non:\n  push:\n    branches: [dev]\njobs:\n  d:\n    runs-on: x\n    steps:\n      - run: ./deploy.sh\n"
 TEST_YML = "name: ci\non:\n  push:\n    branches: [dev]\njobs:\n  t:\n    runs-on: x\n    steps:\n      - run: pytest\n"
