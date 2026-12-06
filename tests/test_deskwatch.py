@@ -231,6 +231,38 @@ class Press(Case):
         self.assertIn("<!-- comment c1: wait -->", before)
 
 
+class FinishedItems(Case):
+    """A merged item stays ticked on the page. The watcher ticks every few seconds for as long as the server
+    runs, so a tick must not read the page and the log once per finished item: on 2026-12-06, 55 of them
+    cost 5.6 s of CPU per 3 s tick, and the server's other threads (the roster, the answers) starved."""
+
+    def finish(self, first, last):
+        for n in range(first, last + 1):
+            k = self.hand_over(n)
+            self.tick_box(n)
+            with deskfile.locked():
+                desk.log("pressing", k, pinned=SHA)
+                desk.log("merged", k, sha=MERGED_AS)
+
+    def reads_in_one_tick(self):
+        reads = []
+        page, log = deskfile.items, desk.history
+        deskfile.items = lambda *a, **kw: (reads.append("page"), page(*a, **kw))[1]
+        desk.history = lambda *a, **kw: (reads.append("log"), log(*a, **kw))[1]
+        try:
+            deskwatch.tick()
+        finally:
+            deskfile.items, desk.history = page, log
+        return len(reads)
+
+    def test_a_tick_reads_as_much_with_thirty_finished_items_as_with_one(self):
+        self.finish(1, 1)
+        one = self.reads_in_one_tick()
+        self.finish(2, 30)
+        self.assertEqual(self.reads_in_one_tick(), one)
+        self.assertEqual(self.calls(), [])                  # nothing finished is pressed again
+
+
 DEPLOY_YML = "name: deploy\non:\n  push:\n    branches: [dev]\njobs:\n  d:\n    runs-on: x\n    steps:\n      - run: ./deploy.sh\n"
 TEST_YML = "name: ci\non:\n  push:\n    branches: [dev]\njobs:\n  t:\n    runs-on: x\n    steps:\n      - run: pytest\n"
 
