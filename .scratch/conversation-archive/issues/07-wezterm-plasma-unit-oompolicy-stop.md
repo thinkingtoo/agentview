@@ -6,7 +6,7 @@
 
 **Blocked by:** None
 
-**Status:** option 1 done 2026-11-12 (launcher override in place); today's window still to move once (option 3)
+**Status:** done
 
 ## Evidence
 
@@ -109,3 +109,7 @@ Terminal=false
 - **Today's window (22119) is still in the Plasma unit with `OOMPolicy=stop`.** It needs the one-time move (option 3, through the restore). That is Thierry's, at the screen, when the direct `claude` tab is idle.
 - **Only launches from this entry are covered.** A `wezterm` typed in a terminal, or a launch from another entry, is not.
 - **The file is a copy of a package file** and goes stale if the package changes its entry. Recommendation, not built: agentview ships it (an install step plus a README line), or at least the README names the file and the `--always-new-process` reason.
+
+## Closed 2026-12-11
+
+The window of the open item is gone: the laptop rebooted on 2026-12-07, and both running `wezterm-gui` processes are in `.scope` units with `OOMPolicy=continue`.
