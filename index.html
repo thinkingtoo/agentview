@@ -310,6 +310,7 @@
          border:1px solid color-mix(in srgb,var(--wait) 55%,transparent); border-radius:8px; }
   .ask .from { color:var(--faint); font-size:12px; }
   .ask .qtext { white-space:pre-wrap; overflow-wrap:anywhere; max-height:16em; overflow:auto; }
+  a.wlink { color:var(--accent); }
   .ask .extras:empty { display:none; }
   .ask .qcmd { display:flex; align-items:flex-start; gap:8px; margin:3px 0; }
   .ask .qcmd code { flex:1; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
@@ -1466,8 +1467,8 @@ function stuckBox(t) {
     body = `<div class="late">Its question is not in the transcript yet.</div>`;
   } else if (s.source === "question") {
     body = (c.questions || []).map(q => `<div>
-      <div class="qtext">${q.header ? `<span class="qh">${esc(q.header)}${q.multi ? " · several" : ""}</span>` : ""}${esc(q.question)}</div>
-      <ul>${(q.options || []).map(o => `<li><span class="ol">${esc(o.label)}</span>${o.description ? `<span class="od"> — ${esc(o.description)}</span>` : ""}</li>`).join("")}</ul>
+      <div class="qtext">${q.header ? `<span class="qh">${esc(q.header)}${q.multi ? " · several" : ""}</span>` : ""}${linkText(q.question)}</div>
+      <ul>${(q.options || []).map(o => `<li><span class="ol">${esc(o.label)}</span>${o.description ? `<span class="od"> — ${linkText(o.description)}</span>` : ""}</li>`).join("")}</ul>
     </div>`).join("") + (c.commands || []).filter(command => !(t.guessedCommands || []).includes(command))
       .map(command => `<div class="cmd"><code>${esc(command)}</code><button type="button" class="copy" data-sid="${esc(t.key)}" data-text="${esc(command)}" title="${esc(COPY_TITLE)}">copy</button></div>`).join("");
   } else if (s.source === "permission") {
@@ -1710,6 +1711,26 @@ async function pasteClick(ev) {
 }
 for (const id of ["main", "asks"]) document.getElementById(id).addEventListener("click", pasteClick);
 
+// A web address in words a session wrote becomes a link that opens in a new tab; every other
+// character still goes through esc(). Only http and https; a trailing full stop, comma or an
+// unmatched ")" stays outside the link.
+function linkText(s) {
+  const text = String(s ?? "");
+  let out = "", at = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
+    let url = m[0];
+    for (;;) {
+      if (/[.,;:!?]$/.test(url)) url = url.slice(0, -1);
+      else if (url.endsWith(")") && url.split("(").length < url.split(")").length) url = url.slice(0, -1);
+      else break;
+    }
+    out += esc(text.slice(at, m.index))
+      + `<a class="wlink" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`;
+    at = m.index + url.length;
+  }
+  return out + esc(text.slice(at));
+}
+
 // A session's question (`boss-ask`): a click on an option answers, or ticks it when several may be
 // chosen; typed text goes with it; "no answer" says the person will not choose. Every word is text
 // a session wrote. An option is marked recommended only when the asker said so.
@@ -1717,9 +1738,9 @@ function questionCard(q) {
   const options = q.options.map((o, i) =>
     `<button type="button" class="opt" data-opt="${i}"${q.multi ? ' aria-pressed="false"' : ""}><b>${esc(o.label)}</b>`
     + (o.recommended === true ? ` <span class="rec">recommended</span>` : "")
-    + (o.description ? `<div class="why-opt">${esc(o.description)}</div>` : "") + `</button>`).join("");
+    + (o.description ? `<div class="why-opt">${linkText(o.description)}</div>` : "") + `</button>`).join("");
   return `<div class="from">${esc(q.asker || "a session")} asks · ${esc(q.track)} · ${esc(q.id)}</div>`
-    + `<div class="qtext">${esc(q.text)}</div><div class="extras"></div><div class="opts">${options}</div>`
+    + `<div class="qtext">${linkText(q.text)}</div><div class="extras"></div><div class="opts">${options}</div>`
     + `<textarea rows="2" maxlength="4000" aria-label="your answer in words" placeholder="in your own words…"></textarea>`
     + `<div class="acts"><button type="button" data-act="send">send</button>`
     + `<button type="button" data-act="none">no answer</button><span class="note" role="status"></span></div>`;
@@ -1799,6 +1820,8 @@ document.getElementById("asks").addEventListener("click", async ev => {
   const card = button?.closest(".ask");
   const q = card && QUESTIONS.find(x => askKey(x) === card.dataset.ask);
   if (!q) return;
+  // A link in an option's words opens its page; it does not choose the option.
+  if (ev.target.closest(".wlink")) return;
   if (button.classList.contains("qcopy")) {
     const command = (q.commands || [])[Number(button.dataset.i)];
     if (!command) return;
@@ -1902,7 +1925,7 @@ function tileFlag(t) {
 // showing -- feedback that waits for the response is feedback you never see.
 document.getElementById("main").addEventListener("click", async ev => {
   const el = ev.target.closest(".tile, .pill, .ov-open.can");
-  if (!el || ev.target.closest(".hand, .move, .keep, .ov-form")) return;   // these pick; none of them jumps
+  if (!el || ev.target.closest(".hand, .move, .keep, .ov-form, .wlink")) return;   // these pick, or open a page; none of them jumps
   const post = (path, body) => fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Fleet": "1" },

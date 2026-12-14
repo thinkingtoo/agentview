@@ -18,7 +18,7 @@ def lifted():
     esc = re.search(r"^const esc = .*\n", HTML, re.M).group(0)
     ask_key = re.search(r"^const askKey = .*\n", HTML, re.M).group(0)
     return esc + ask_key + "".join(re.search(rf"^function {n}\(.*?^}}\n", HTML, re.S | re.M).group(0)
-                         for n in ("questionCard", "answerBody", "liveQuestions", "staleRound"))
+                         for n in ("linkText", "questionCard", "answerBody", "liveQuestions", "staleRound"))
 
 
 def node(expression):
@@ -54,6 +54,29 @@ class TheCard(unittest.TestCase):
         self.assertNotIn("recommended", card().lower())
         options = [Q["options"][0], {**Q["options"][1], "recommended": True}]
         self.assertEqual(card(options=options).lower().count("recommended"), 1)
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class LinksInTheWords(unittest.TestCase):
+    def test_a_url_in_the_question_opens_in_a_new_tab(self):
+        got = card(text="See https://github.com/tiroir/x/pull/12. Merge?")
+        self.assertIn('<a class="wlink" href="https://github.com/tiroir/x/pull/12" target="_blank" rel="noopener noreferrer">'
+                      'https://github.com/tiroir/x/pull/12</a>. Merge?', got)
+
+    def test_a_url_in_an_option_description_is_a_link_too(self):
+        options = [{"label": "Yes", "description": "per http://example.com/a?b=1&c=2", "recommended": False}]
+        self.assertIn('href="http://example.com/a?b=1&amp;c=2"', card(options=options))
+
+    def test_the_text_around_a_link_is_still_escaped(self):
+        got = node('linkText("<b> https://x.example/p\\"onmouseover=1 (see https://y.example/q_(1))")')
+        self.assertTrue(got.startswith("&lt;b&gt; "))
+        self.assertNotIn('"onmouseover', got)
+        self.assertIn('href="https://y.example/q_(1)"', got)
+        self.assertTrue(got.endswith("</a>)"))
+
+    def test_only_http_and_https_become_links(self):
+        self.assertEqual(node('linkText("javascript:alert(1) file:///etc/passwd")'),
+                         "javascript:alert(1) file:///etc/passwd")
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
