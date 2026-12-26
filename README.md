@@ -1026,6 +1026,10 @@ cp agentview.service ~/.config/systemd/user/
 systemctl --user enable --now agentview
 ```
 
+The server puts `~/.local/bin` (where `uv tool` installs sheaf, and where
+`claude` installs itself) last on its own PATH when it is not there, as under a
+service that started before the desktop session handed systemd its PATH.
+
 The search box needs its index kept current (see [Search](#search)):
 
 ```bash

@@ -12,6 +12,9 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import userbin
+userbin.add()   # before the imports below: desk looks for `sheaf` as it is imported
+
 import archive
 import context
 import desk
@@ -344,7 +347,9 @@ def open_ticket(repo, number):
             return {"ok": False, "reason": info["error"]}
         sid = tickets.new_session_id()
         snapshot.seed_name(sid, tickets.name_for(repo, number))
-        done = jump.open_tab(tickets.command(sid, tickets.prompt(repo, number, info)), cwd=cwd)
+        argv = tickets.command(sid, tickets.prompt(repo, number, info))
+        # The tab runs in WezTerm's environment, whose PATH may lack `claude`.
+        done = jump.open_tab([snapshot.claude_bin(), *argv[1:]], cwd=cwd)
         if done.get("ok"):
             tickets.remember(repo, number, sid)
             _OPENING[sid] = time.time()
